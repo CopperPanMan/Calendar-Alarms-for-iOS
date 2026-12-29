@@ -53,3 +53,28 @@ test('v1 Scanner output stays JSON text with Boolean menu and scan flags', async
   assert.equal(typeof h.output, 'string'); assert.equal(scan.vibrate, false);
   assert.ok(Array.isArray(scan.alarmsToDelete)); assert.ok(Array.isArray(scan.shortcutsToRunDetailed));
 });
+
+test('the native refresh uses the background receiver and preserves the action input', () => {
+  const fs = require('node:fs');
+  const doc = fs.readFileSync(require.resolve('../Shortcut Actions/Calendar Alarms Actions.md'), 'utf8');
+  const flow = doc.split('IF: PlanRefresh is Yes')[1].split('END IF')[0];
+  assert.match(flow, /TEXT: fetch_new_cache\s+→ FetchNewCache\s+TEXT: OpenHabits\s+→ OpenHabitsName\s+RUN SHORTCUT: OpenHabitsName\s+Input: FetchNewCache \(Text\)/);
+  assert.match(flow, /Dictionary: RefreshResult\s+Key: cacheOK\s+→ RefreshCacheOK \(Number\)/);
+  assert.match(flow, /input: Shortcut Input[\s\S]*refreshed: Yes \(Boolean\)\s+cacheOK: RefreshCacheOK \(Number\)/);
+});
+
+test('a fresh cache cannot stand in for a failed or missing refresh result', async () => {
+  const h = new Harness();
+  h.setCompletion({work:true});
+  for (const cacheOK of [undefined, false, true, 0, null, 'yes', [], [1]]) {
+    const task = await h.runtime({...fixture.taskRequest, cacheOK});
+    assert.equal(task.ok, false);
+    assert.equal(task.allComplete, false);
+    assert.equal(task.engineInput, undefined);
+    const reminder = await h.runtime({op:'action', input:{action:'openhabits_reminder',metricIDs:['work']},
+      refreshed:true, cacheOK});
+    assert.match(reminder.message, /refresh failed/i);
+    assert.equal(reminder.refresh, false);
+  }
+  assert.equal((await h.runtime({...fixture.taskRequest,cacheOK:'1'})).allComplete,true);
+});

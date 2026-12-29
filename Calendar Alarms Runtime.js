@@ -620,7 +620,8 @@ async function action(r) {
   if (a.action === 'openhabits_reminder' || a.action === 'task_alarm_reset') {
     if (a.action === 'task_alarm_reset' && r.refreshed !== true) return {...p, refresh: true};
     try {
-      if (r.refreshed === true && r.cacheOK !== undefined && Number(r.cacheOK) !== 1)
+      // A missing response must not authorize a previous snapshot, even a recent one.
+      if (r.refreshed === true && r.cacheOK !== 1 && r.cacheOK !== '1')
         throw new Error('Cache refresh failed. Task alarms were not reset.');
       const initial = await cache(true);
       if (r.refreshed !== true && !currentTaskCache(initial))

@@ -1,12 +1,12 @@
 # Calendar Alarms Actions
 
-Full replacement action readout, 2026-10-19, for Calendar Alarms Runtime in this branch and OpenHabits Runtime 1.2.2. It includes setup and every supported action kind. Updating this file does not update the published iCloud Shortcut.
+Use this sequence with the unified **OpenHabits** shortcut. Existing iCloud downloads may still target **Update Lockout Cache**. In the PlanRefresh branch, change the receiver and any matching name check to **OpenHabits**. Keep the text input, result binding and original action dictionary intact. This change requires no new Calendar events or app automations.
 
 `→ Name` names an action's magic variable; it is not an additional Set Variable action. Use actual magic variables in request fields, with the types shown. Named caches must use Set Variable, as written. Unless specified otherwise, Run Script means Scriptable, Run in App Off, Output Type Dictionary. Clear parameters explicitly where specified.
 
 The installer source is [Calendar Alarms Installer.js](../Inline%20Scriptable/Calendar%20Alarms%20Installer.js). Paste its complete contents into the Run Inline Script action. It installs missing files only; it does not update existing scripts.
 
-`refresh`, `speak`, `show`, `ok`, and `allComplete` are **Booleans**: use is Yes, not Number comparisons. `cacheOK` is a **Number**. Keep the original Shortcut Input bound in both action requests. Update Lockout Cache must return its status Dictionary as shown in the companion Metrics readout. It must not call the normal Engine while fetching a snapshot. Task reset calls the Engine only for completion cleanup; it never simulates a QR scan. Speak Text has Wait Until Finished On, so trigger speech completes before Engine playback begins.
+`refresh`, `speak`, `show`, `ok`, and `allComplete` are **Booleans**: use is Yes, not Number comparisons. `cacheOK` is a **Number**. Keep the original Shortcut Input bound in both action requests. OpenHabits returns a status Dictionary. A successful refresh has numeric `cacheOK` equal to 1. It must not call the normal Engine while fetching a snapshot. Task reset calls the Engine only for completion cleanup; it never simulates a QR scan. Speak Text has Wait Until Finished On, so trigger speech completes before Engine playback begins.
 
 ```jsx
 IF: Shortcut Input does not have any value
@@ -98,8 +98,12 @@ GET DICTIONARY VALUE:
     Key: refresh
     → PlanRefresh (Boolean)
 IF: PlanRefresh is Yes
-    RUN SHORTCUT: Update Lockout Cache
-        Input: fetch_new_cache
+    TEXT: fetch_new_cache
+        → FetchNewCache
+    TEXT: OpenHabits
+        → OpenHabitsName
+    RUN SHORTCUT: OpenHabitsName
+        Input: FetchNewCache (Text)
         → RefreshResult (Dictionary)
     GET DICTIONARY VALUE:
         Dictionary: RefreshResult

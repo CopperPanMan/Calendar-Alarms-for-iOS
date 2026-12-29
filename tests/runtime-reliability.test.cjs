@@ -136,7 +136,7 @@ test('task reset preserves exact occurrence and virtual-day evaluation window', 
   h.disk.set('/Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json', JSON.stringify({ok: true,
     generatedAtISO: new Date(h.now).toISOString(), timezone: 'America/New_York', virtualDay,
     reminderState: {byID: {floss_time: {found: true, complete: true}}}}));
-  const result = await h.run({op: 'action', refreshed: true, input: {action: 'task_alarm_reset',
+  const result = await h.run({op: 'action', refreshed: true, cacheOK: 1, input: {action: 'task_alarm_reset',
     taskLoopMetricIDs: ['floss_time'], alarmOccurrence}});
   const report = JSON.parse(result.engineInput);
   assert.deepEqual(report.alarmOccurrence, alarmOccurrence);
