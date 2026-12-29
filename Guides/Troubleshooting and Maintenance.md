@@ -52,7 +52,7 @@ If an action's exported input contains `[object Object]`, rebuild it in the curr
 
 ## OpenHabits reminders or task checks fail
 
-Run **Update Lockout Cache** without input and confirm it succeeds. Check that Insights uses the correct deployment ID and secret, that metric IDs match the applied configuration, and that the Metrics runtime/evaluator is installed. See [Connect once](OpenHabits%20Integration.md#connect-once).
+In **OpenHabits**, choose **Sync OpenHabits**. In Calendar Alarms Actions, verify that the refresh calls **OpenHabits** with the exact text `fetch_new_cache` and reads numeric `cacheOK`. Check that OpenHabits uses the correct deployment ID and secret, that metric IDs match the applied configuration, and that the Metrics runtime/evaluator is installed. See [Connect once](OpenHabits%20Integration.md#connect-once).
 
 Test with the phone unlocked. The integration reads `OpenHabits/OpenHabits Metrics/lockoutCache.json`; it needs a successful cache with reminder completion state. Unknown IDs and cache failures do not mean a task is complete. A reminder can be empty when its metrics are complete, unscheduled, or expired.
 

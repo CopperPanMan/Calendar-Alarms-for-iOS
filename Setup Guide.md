@@ -108,6 +108,8 @@ Once you’ve created the first three automations—and the fourth if you instal
 
 ### E) Run “Calendar Alarms Actions” to Finish Installation.
 
+Using Metrics reminders or task loops? Check the [background refresh receiver](Guides/OpenHabits%20Integration.md#connect-once) in the imported shortcut. Some iCloud copies still point to the former helper.
+
 > [!NOTE]
 > iOS will ask you to grant permissions the first time these shortcuts run. Grant every requested permission—such as **Always Allow**, **Always Delete**, and **Allow Access**—for the system to work as expected.
 

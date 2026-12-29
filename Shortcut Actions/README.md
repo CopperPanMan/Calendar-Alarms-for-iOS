@@ -10,7 +10,7 @@ These are complete manual action readouts. Engine and Scanner were updated on 20
 | CA Wake Times | [Actions](CA%20Wake%20Times.md) |
 | CA qrClockCloser | [Actions](CA%20qrClockCloser.md) |
 
-Install matching scripts and native flows together. Calendar Alarms Actions uses the status-Dictionary return from Update Lockout Cache in [OpenHabits Metrics](https://github.com/CopperPanMan/OpenHabits-Metrics/pull/180). The Engine returns before playback for forwarded completion reports; trigger groups finish before their QR playback begins. The Scanner includes explicit JSON conversion, Boolean comparisons, and visible warnings. Wake Times preserves the original Sleep duration and uses exact disabled-calendar names.
+Install matching scripts and native flows together. Calendar Alarms Actions uses the [OpenHabits background refresh](../Guides/OpenHabits%20Integration.md#background-refresh) with `fetch_new_cache` and numeric `cacheOK`. The Engine returns before playback for forwarded completion reports; trigger groups finish before their QR playback begins. The Scanner includes explicit JSON conversion, Boolean comparisons, and visible warnings. Wake Times preserves the original Sleep duration and uses exact disabled-calendar names.
 
 Keep established Shortcut names and the separate qrClockCloser automation on iOS 26 and 27. Each readout identifies native field types and explicit inputs. `→ Name` labels a magic variable; Set Variable is an actual action. Comments and empty-field markers are instructions, not literal text to pass to a script.
 

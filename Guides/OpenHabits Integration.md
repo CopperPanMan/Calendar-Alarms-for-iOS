@@ -7,11 +7,15 @@ Calendar Alarms works on its own. Connect OpenHabits Metrics when you want remin
 ## Connect once
 
 1. Finish [OpenHabits Metrics setup](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/setup.md) and successfully log one metric.
-2. Install **Update Lockout Cache** and the Metrics Scriptable runtime/evaluator using [its Calendar Alarms integration instructions](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/calendar-alarms.md#connect-once). Keep the **Shortcuts** bookmark. You do not need blocking rules or app-open automations.
-3. Run **Update Lockout Cache** without input. It uses your existing Insights connection settings; no second web app deployment or secret is needed.
-4. Test a reminder or task alarm below with the phone unlocked, approving the file and network permissions it requests.
+2. Run **OpenHabits** without input once to install its scripts. Choose **Sync OpenHabits** in the menu. Keep the **Shortcuts** bookmark. You can use this integration without app blocking.
+3. In [Calendar Alarms Actions](../Shortcut%20Actions/Calendar%20Alarms%20Actions.md), find the block under **If PlanRefresh**. Older downloads may still say **Update Lockout Cache**. Set its receiver and any matching shortcut-name check to **OpenHabits**. Keep the original action as the input to both Runtime calls.
+4. Test a reminder and a task alarm with your phone unlocked. Allow file and network access when prompted. Keep any older helpers until your other shortcuts have migrated.
 
-The shared cache lives at `iCloud Drive/Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json`. Calendar Alarms Actions invokes **Update Lockout Cache** when a refresh is needed. Keep that exact Shortcut name.
+### Background refresh
+
+Pass the literal text `fetch_new_cache` to **OpenHabits**. Empty input opens the menu. The result is a dictionary containing numeric `cacheOK`. Only 1 means success. The refresh may reuse a snapshot from the last 15 seconds. It never runs the Engine. Calendar Alarms reads `iCloud Drive/Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json` and independently checks its age and completion data. It needs no additional connection settings.
+
+For a custom logging action, use **OpenHabits** and pass a [metric batch or menu command as text](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md). Keep **Calendar Alarms Actions** as the receiver for `openhabits_reminder` and `task_alarm_reset`. Their metric IDs and input objects stay the same.
 
 ## Find your metric IDs
 
@@ -33,9 +37,9 @@ Completion comes from Metrics' effective-day completion state. A nonempty logged
 
 ### Test it
 
-Use an uncompleted test metric, a two-minute task interval, and one reschedule. Schedule the alarm a few minutes ahead. Let the first fire run, then log that metric using its iOS logger. If your Insights Shortcut has the Calendar Alarms recording hook, it passes the recording response to Engine so the follow-up can be removed promptly.
+Use an uncompleted test metric, a two-minute task interval, and one reschedule. Schedule the alarm a few minutes ahead. Let the first fire run, then log that metric using its iOS logger. **OpenHabits** forwards the confirmed recording response to **Calendar Alarm Engine** for completion cleanup. Check that it stops the correct task without firing any QR scan actions.
 
-Without that hook, or after editing through the Sheet or Notion, the fresh check performed by **Calendar Alarms Actions** on a task fire can clear the remaining task alarm. Logging off-device does not itself launch an iPhone Shortcut. To check sooner, run **Update Lockout Cache**, then **Calendar Alarm Engine**. Confirm that a completed task no longer repeats, then test your real interval.
+A phone correction for the current tracking day can also clear completed tasks after a successful refresh. Earlier days do not trigger cleanup. Sheet or Notion changes do not launch an iPhone shortcut. The next task check refreshes completion. To check sooner, choose **Sync OpenHabits** and run **Calendar Alarm Engine**. Confirm the task stops repeating, then restore the real interval.
 
 ### Combine task looping with QR
 
