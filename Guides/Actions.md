@@ -30,7 +30,7 @@ Under **Actions**, enable **Automatically dismiss the Clock alarm** to have the 
 
 For **Speak** or **Speak + Show**, set **Speech Volume (%)** beside Output. No separate Volume / Audio action is needed before a spoken notification or OpenHabits reminder. Older reminders without a volume value use 50%. Volume changes only when speech occurs; show-only output, Do Not Disturb, and completed metrics leave it alone. QR sounds use their own alarm volume.
 
-This requires the updated Calendar Alarms Actions shortcut with **Set Volume → Plan → speechLevel** immediately before Speak Text, plus the updated Runtime script. Older shortcuts ignore the new volume field.
+This requires the updated Calendar Alarms shortcut with **Set Volume → Plan → speechLevel** immediately before Speak Text, plus the updated Runtime script. Older shortcuts ignore the new volume field.
 
 These actions change the requested setting; they do not automatically restore its previous value. Add another scheduled action if you want to restore it later.
 
@@ -54,4 +54,4 @@ A simple test Shortcut named **Show Alarm Input** can use **Show Result → Shor
 
 Run a custom Shortcut manually first to grant its permissions. Recheck its name if you rename it. For imported Shortcuts, a **Run Shortcut** action may need to be reconnected by selecting the installed Shortcut again.
 
-For JSON payloads and direct calls to **Calendar Alarms Actions**, see the [Actions JSON Schema](../Calendar%20Alarms%20Actions%20Schema.md). An invocation performs one action; sequence several by adding separate action entries.
+For JSON payloads and direct calls to **Calendar Alarms**, see the [Actions JSON Schema](../Calendar%20Alarms%20Actions%20Schema.md). An invocation performs one action; sequence several by adding separate action entries.

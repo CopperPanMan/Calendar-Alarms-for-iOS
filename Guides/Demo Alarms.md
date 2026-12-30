@@ -30,11 +30,11 @@ You don’t need to understand or edit this code. Copy the entire block, includi
 
     "shortcutsOnTrigger": [
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"timer\",\"operation\":\"start\",\"minutes\":1.1}"]
       },
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"notification\",\"message\":\"This alarm silenced itself and started a timer. The next alarm will stop it.\",\"mode\":\"both\"}"]
       }
     ],
@@ -48,13 +48,13 @@ You don’t need to understand or edit this code. Copy the entire block, includi
 
     "shortcutsOnTrigger": [
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"timer\",\"operation\":\"cancel\"}"]
       }
     ],
     "qrShortcutsOnScan": [
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"notification\",\"message\":\"Calendar Alarms demo complete\",\"mode\":\"speak\"}"]
       }
     ],
@@ -81,7 +81,7 @@ Scan this code when Demo 3 is active. If you skipped that alarm, you can skip th
 
 This code matches the demo’s QR Code ID, `wakeup`. To create your own code, see [QR Alarms](QR%20Alarms.md#set-one-up).
 
-If the notification or scan menu is missing, use the Camera method above or follow [QR troubleshooting](Troubleshooting%20and%20Maintenance.md#qr-alarm-problems). If the sound file is missing, rerun **Calendar Alarms Actions** to restore the built-in tones; see [sound troubleshooting](Troubleshooting%20and%20Maintenance.md#the-sound-is-missing-pauses-or-reports-a-file-error).
+If the notification or scan menu is missing, use the Camera method above or follow [QR troubleshooting](Troubleshooting%20and%20Maintenance.md#qr-alarm-problems). If the sound file is missing, rerun **Calendar Alarms** to restore the built-in tones; see [sound troubleshooting](Troubleshooting%20and%20Maintenance.md#the-sound-is-missing-pauses-or-reports-a-file-error).
 
 For retry timing and expiration behavior, see [What happens while it is active?](QR%20Alarms.md#what-happens-while-it-is-active).
 

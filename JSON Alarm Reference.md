@@ -91,7 +91,7 @@ Each Shortcut entry has an exact `name` and optional `input` list. Inputs are tr
     "shortcutsOnTrigger": [
       { "name": "Turn Desk Lights On", "input": ["work"] },
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"timer\",\"operation\":\"start\",\"minutes\":25}"]
       }
     ],
@@ -150,7 +150,7 @@ Requires the [OpenHabits integration](Guides/OpenHabits%20Integration.md), inclu
 
 Update the Engine, QR Scanner and Runtime scripts before using `taskLoopEnabled: false`; older scripts ignore the flag. Omitting it preserves existing metric-based task behavior.
 
-A missing metric, stale cache, or failed refresh does not prove completion. Current task checks use explicit completion flags in `reminderState.byID`. The runtime refreshes task state through **Calendar Alarms Actions**; do not configure a `TASK_WEBAPP_ID` in the Engine.
+A missing metric, stale cache, or failed refresh does not prove completion. Current task checks use explicit completion flags in `reminderState.byID`. The runtime refreshes task state through **Calendar Alarms**; do not configure a `TASK_WEBAPP_ID` in the Engine.
 
 ```json
 [

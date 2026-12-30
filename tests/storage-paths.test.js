@@ -90,10 +90,10 @@ test('engine loads disabled calendars from Calendar Alarms settings', () => {
     addError: () => assert.fail('valid settings should not produce a warning'),
   };
   vm.createContext(context);
-  vm.runInContext(`async ${functionSource(source, 'loadDisabledCalendarNames')}`, context);
+  vm.runInContext(`async ${functionSource(source, 'loadCalendarSettings')}`, context);
 
-  return context.loadDisabledCalendarNames({fileExists: () => true}, '/iCloud Drive/Shortcuts/OpenHabits/Calendar Alarms/settings.json')
-    .then((names) => assert.deepEqual(Array.from(names), ['Shared Calendar', 'Work']));
+  return context.loadCalendarSettings({fileExists: () => true}, '/iCloud Drive/Shortcuts/OpenHabits/Calendar Alarms/settings.json')
+    .then((names) => assert.deepEqual(Array.from(names.disabledCalendars), ['Shared Calendar', 'Work']));
 });
 
 test('engine rejects invalid calendar exclusions instead of enabling excluded calendars', async () => {
@@ -103,8 +103,8 @@ test('engine rejects invalid calendar exclusions instead of enabling excluded ca
     safeJSONParse: (value) => ({ ok: true, val: JSON.parse(value) }),
   };
   vm.createContext(context);
-  vm.runInContext(`async ${functionSource(source, 'loadDisabledCalendarNames')}`, context);
+  vm.runInContext(`async ${functionSource(source, 'loadCalendarSettings')}`, context);
 
-  await assert.rejects(context.loadDisabledCalendarNames({fileExists: () => true}, '/settings.json'),
+  await assert.rejects(context.loadCalendarSettings({fileExists: () => true}, '/settings.json'),
     /disabledCalendars must be a list/);
 });

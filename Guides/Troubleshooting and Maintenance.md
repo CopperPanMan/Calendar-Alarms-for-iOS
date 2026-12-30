@@ -5,8 +5,8 @@
 ## No alarm appears in Clock
 
 1. Confirm the event has synced to Apple Calendar on your iPhone and contains one alarm configuration block. Check its alarm is **ON** and its start/end reference and offset are correct.
-2. Run **Calendar Alarm Engine** manually with the phone unlocked. Grant requested permissions and read any error it reports.
-3. Check that the event's calendar is not excluded in **Calendar Alarms Actions** settings.
+2. Tap **Calendar Alarms → Sync Alarms** with the phone unlocked. Check **Troubleshooting** for the last successful schedule check. You can also run **Calendar Alarm Engine** directly.
+3. Check **Settings** for exclusions and whether the alarm falls inside **Sleep**.
 
 The Engine normally schedules alarms within the next 24 hours; an alarm months away will not appear in Clock yet. Closing Calendar syncs edits, and the Time of Day automation supplies a daily sync. Edits from another device or calendar app may need time to reach Apple Calendar, followed by a manual Engine run.
 
@@ -52,7 +52,7 @@ If an action's exported input contains `[object Object]`, rebuild it in the curr
 
 ## OpenHabits reminders or task checks fail
 
-In **OpenHabits**, choose **Sync OpenHabits**. In Calendar Alarms Actions, verify that the refresh calls **OpenHabits** with the exact text `fetch_new_cache` and reads numeric `cacheOK`. Check that OpenHabits uses the correct deployment ID and secret, that metric IDs match the applied configuration, and that the Metrics runtime/evaluator is installed. See [Connect once](OpenHabits%20Integration.md#connect-once).
+In **OpenHabits**, choose **Sync OpenHabits**. In Calendar Alarms, verify that the refresh calls **OpenHabits** with the exact text `fetch_new_cache` and reads numeric `cacheOK`. Check that OpenHabits uses the correct deployment ID and secret, that metric IDs match the applied configuration, and that the Metrics runtime/evaluator is installed. See [Connect once](OpenHabits%20Integration.md#connect-once).
 
 Test with the phone unlocked. The integration reads `OpenHabits/OpenHabits Metrics/lockoutCache.json`; it needs a successful cache with reminder completion state. Unknown IDs and cache failures do not mean a task is complete. A reminder can be empty when its metrics are complete, unscheduled, or expired.
 
@@ -66,20 +66,19 @@ Use the current [CA Wake Times readout](../Shortcut%20Actions/CA%20Wake%20Times.
 
 ## Update an existing installation
 
-Rerunning **Calendar Alarms Actions** installs missing scripts and tones. **It does not overwrite existing files or update your installed Shortcut actions.**
+1. Back up customized scripts and shortcuts. Keep your data, settings and tones in **iCloud Drive → Shortcuts → OpenHabits → Calendar Alarms**.
+2. Install [Calendar Alarms](../Shortcut%20Actions/Calendar%20Alarms.md). The published iCloud links for **Calendar Alarms Actions** still point to the earlier version. Keep the old shortcut during testing.
+3. In **iCloud Drive → Scriptable**, install the matching [Calendar Alarm Engine.js](../Calendar%20Alarm%20Engine.js), [Calendar Alarm QR Scanner.js](../Calendar%20Alarm%20QR%20Scanner.js), [Calendar Alarms Runtime.js](../Calendar%20Alarms%20Runtime.js) and [Calendar Alarms Menu.js](../Calendar%20Alarms%20Menu.js). Use exact filenames. The public installer only adds missing files.
+4. Keep existing Engine, Scanner, CA Wake Times and CA qrClockCloser shortcut names and automation targets. Open **Calendar Alarms → Sync Alarms** between alarms. Check Clock, a disposable recurring event, the wake picker and a QR alarm.
+5. Existing alarm notes can keep **Calendar Alarms Actions**. The updated Engine and Scanner route both names to **Calendar Alarms** when the menu script is installed. Update direct calls from your other shortcuts before retiring the previous shortcut. For temporary unlocks, update OpenHabits too.
 
-1. Back up any scripts or shortcuts you customized.
-2. In `iCloud Drive/Scriptable`, replace the contents of [Calendar Alarm Engine.js](../Calendar%20Alarm%20Engine.js), [Calendar Alarm QR Scanner.js](../Calendar%20Alarm%20QR%20Scanner.js), and [Calendar Alarms Runtime.js](../Calendar%20Alarms%20Runtime.js) with the current repository versions. Keep the exact filenames. The Engine and Scanner handle the QR prompt, and Runtime supplies the spoken reminder wording.
-3. Add the **Calendar Alarm Engine** download for your iOS version from the [Setup Guide](../Setup%20Guide.md#c-download-the-shortcuts). Choose **Replace** for your existing Engine. Check that each trigger runs the updated Engine once per alarm, Calendar close, or daily sync. The iOS 27 version includes these triggers. On iOS 26, configure them in the Automation tab.
-4. Run Engine once between alarms. Start a test QR alarm, tap its notification, and scan the matching code. Check that the sound stops and the prompt clears.
-
-Your alarm data, settings and custom sounds are in `iCloud Drive/Shortcuts/OpenHabits/Calendar Alarms`. Leave that folder in place during the update.
+If you need to go back, restore the saved scripts and previous shortcut together. Leave your alarm data and custom tones in place.
 
 ## Remove Calendar Alarms
 
 1. Disable its alarm, Calendar-close, daily-sync, and Clock-open automations first.
 2. Remove the Clock alarms you know belong to Calendar Alarms. Do not delete unrelated alarms.
-3. Delete its five Shortcuts and three Scriptable scripts if you no longer use them. Keep Scriptable if other projects need it.
+3. Delete its five Shortcuts and four Scriptable scripts if you no longer use them. Keep Scriptable if other projects need it.
 4. Optionally back up and remove `iCloud Drive/Shortcuts/OpenHabits/Calendar Alarms` and the alarm blocks in event notes.
 
 Keep the rest of **OpenHabits** if you still use Metrics; it has separate settings and data. Removing an event's alarm block while the system is installed, then syncing, is the normal way to remove that event's alarms.

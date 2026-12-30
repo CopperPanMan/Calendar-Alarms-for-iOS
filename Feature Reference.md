@@ -38,12 +38,15 @@ For example, reference **start** with an offset of `-15` to ring fifteen minutes
 
 ### Everyday Changes
 
-- **Create:** Copy the Editor's output into your event's notes, then close Calendar or run **Calendar Alarm Engine**. Keep one configuration block per event; ordinary notes can sit outside it.
-- **Edit:** Load the event's existing notes or configuration in the Editor. Replace the old block with the revised one rather than appending another block.
-- **Disable:** Set an alarm to **OFF**, copy the revised block back, and sync.
-- **Delete:** Remove the alarm in the Editor and replace the block. To remove every alarm for an event, remove its block or delete the event, then sync.
+Open [**Calendar Alarms → Manage Alarms**](Guides/Calendar%20Alarms%20Menu.md).
 
-The Engine schedules the next 24 hours of alarms. If an edit was made on another device, wait until it reaches Apple Calendar on your phone and run Engine to sync it. An already-active QR instance keeps separate runtime state; scan it to stop its current prompt.
+- Choose **All events** to find a date and event, then **Add Alarm**.
+- Choose **With alarms** to edit an existing alarm. Turn off **Enabled** to keep its settings for later, or use **Remove Alarm**.
+- Tap **Review Changes**. Choose **This Event Only** or **This and Future Events** when available. The latter applies the complete updated Notes field to those occurrences. Review any exceptions first.
+
+If using the web editor, replace the existing configuration block in Notes. Keep one block per event and put ordinary notes outside it.
+
+The Engine schedules the next 24 hours. For edits made on another device, wait until they reach Apple Calendar on your iPhone, then choose **Sync Alarms**. An already-active QR instance keeps separate state. Scan it to stop its current prompt.
 
 ---
 
@@ -117,7 +120,7 @@ Use **Task Looping** when an alarm should keep returning until you complete one 
   - **Example 1:** Remind me every 30 minutes to feed the dog until I log that I fed it.
   - **Example 2:** Loop a QR alarm that makes me go to my computer until I log that I planned my workday.
   - **Example 3:** Remind me to go to bed until I log that I flossed.
-- **Calendar Alarms Actions** refreshes task state when handling a task fire. An iOS recording hook can also notify Engine promptly; editing the Sheet or Notion does not launch an iPhone Shortcut by itself. A separate **Task Alarm Resetter** Shortcut is not required.
+- **Calendar Alarms** refreshes task state when handling a task fire. An iOS recording hook can also notify Engine promptly; editing the Sheet or Notion does not launch an iPhone Shortcut by itself. A separate **Task Alarm Resetter** Shortcut is not required.
 
 See [OpenHabits Integration](Guides/OpenHabits%20Integration.md) for connection steps, metric IDs, completion behavior, and tests. The same guide covers **OpenHabits Reminder** actions, which report task status without enabling a loop.
 
@@ -167,7 +170,7 @@ For faster access, add **CA Wake Times** to your Home Screen or use it as a widg
 
 ## Calendar Settings and Sharing
 
-Run **Calendar Alarms Actions** without input to change which calendars it ignores. Choose **Input Calendars to Ignore**, enter their exact Apple Calendar names separated by commas, or submit a blank value to include all calendars. **Skip** keeps existing settings. Run Engine after changing them to reconcile scheduled alarms.
+Open **Calendar Alarms → Settings**. Select the calendars to ignore and tap **Save & Sync**. The **Skip other alarms during Sleep** setting suppresses other scheduled rings strictly inside a **Sleep** event. Its own alarms and rings at either boundary remain eligible.
 
 To share alarms, share a calendar using your calendar provider's sharing controls. Each person who wants alarms needs their own Calendar Alarms installation, access to that calendar in Apple Calendar, and settings that include it. Anyone with edit access can add or change alarm-configured events. Edits reach each phone after calendar sync and its next Engine run; sharing does not directly create a remote Clock alarm.
 

@@ -12,23 +12,23 @@ Calendar Alarms is free, open source, and combines capabilities that are spread 
 
 ## How Does This Work?
 
-1. Choose an event you wish to add alarms to.
-2. Configure the alarms for that event using the online [**Alarm Editor**](https://copperpanman.github.io/Calendar-Alarms-for-iOS/), or by describing them to an AI with a link to [this repository](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/).
-3. Paste the alarm configuration it generates into your event’s **Notes** field.
+1. Open **Calendar Alarms → Manage Alarms** on your iPhone. Choose an event, or use **All events** to find one by date.
+2. Tap **Add Alarm** or choose an existing alarm. Set when it should ring relative to the event’s start or end.
+3. Review the change. For a recurring event you can apply it once or to this and future events when available.
 
-And you’re done!
+Alarms live in your event’s Notes. Calendar Alarms saves the change and runs a sync. Closing Calendar and the daily automation also sync your schedule. For a manual check, open **Calendar Alarms → Sync Alarms**. The menu shows the last successful schedule check without sending routine notifications.
 
-Alarms for each day are automatically scheduled around midnight and deleted after they have triggered, and the system automatically handles configured alarm behavior when any alarm goes off. You can manually sync alarms by either closing your calendar app, or by running the *Engine* shortcut. And you can edit alarms at any time by pasting the configuration back into the Editor, and re-syncing once finished.
+See the [iPhone menu guide](Guides/Calendar%20Alarms%20Menu.md) for wake times, settings and editing. The [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) remains available for desktop setup and printing QR codes.
 
-Once installed, it’s simple to use.
+> **Preview** — The menu is available in the [new shortcut build](Shortcut%20Actions/Calendar%20Alarms.md). The published iCloud links still include the previous **Calendar Alarms Actions** shortcut. With that version, use the web editor and paste the configuration into Notes.
 
 ## What Am I Installing?
 
-Calendar Alarms is not an app. Instead, it's a set of five Apple Shortcuts (including optional tools), a few paired automations, and a free helper app called Scriptable that lets the Shortcuts handle the more complex logic. Everything runs on your own iPhone and iCloud account, with the only exception being the optional OpenHabits Metrics integration described below.
+Install all five Apple Shortcuts together, set up their automations, and add the free Scriptable app. Open **Calendar Alarms** for everyday use. You can also put **CA Wake Times** directly on your Home Screen for a quick native picker. Everything runs on your own iPhone and iCloud account, with the only exception being the optional OpenHabits Metrics integration described below.
 
 You don't need to understand or write any code. Once installed, the system is your copy: you can inspect it, modify it, build on it, or ignore the technical parts entirely.
 
-It takes about 5–10 minutes to install, and another optional 10–15 minutes afterward to run through a demo that lets you verify that everything is working correctly.
+The setup guide includes a demo for checking the installation and granting permissions before you rely on an alarm.
 
 ## Feature Highlights
 
@@ -69,8 +69,6 @@ For example, you can give an AI a link to [this repository](https://github.com/C
 You can then paste any individual event’s alarms back into the Editor to adjust them visually.
 
 ## Ready to Install?
-
-Installation takes approximately 5–10 minutes, and you do not need to understand the underlying code.
 
 The guide walks through each installation step, followed by an optional 10–15 minute tutorial and test event so you can learn the basic workflow and verify that everything is working correctly before relying on it.
 

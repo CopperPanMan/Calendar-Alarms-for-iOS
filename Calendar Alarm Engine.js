@@ -1,19 +1,20 @@
+// Variables used by Scriptable.
+// These must be at the very top of the file. Do not edit.
+// icon-color: brown; icon-glyph: magic;
 const DELETE_DUPLICATE_ALARMS = true;
 
 // Set DELETE_DUPLICATE_ALARMS to false to preserve same-name alarms at the same time.
 
 
-// Variables used by Scriptable.
-// These must be at the very top of the file. Do not edit.
-// icon-color: red; icon-glyph: magic;
 // Calendar Alarms Engine — independent QR and task schedules (v2)
 //
 // QR restart (+2m), fallback (+4m), and task checks have independent deadlines.
 // QR-only fires restart playback without consuming task reschedules or running
 // task-trigger actions. Coincident purposes share one native Clock alarm.
-// nextFireTime remains the task pointer for compatibility with the unchanged
-// QR Scanner. qrBackupFireTime aliases only a fallback that is not also a task
-// check, so scanning cannot delete a shared task alarm. The Engine playback
+// nextFireTime mirrors the booked task check. After a matching scan we keep
+// that check until Clock confirms its replacement. qrBackupFireTime aliases
+// only a fallback that is not also a task check, so scanning cannot delete a
+// shared task alarm. The Engine playback
 // stop path deletes the additional QR restart after a scan.
 // Retired Clock times remain owned until a later alarm snapshot confirms removal.
 
@@ -21,7 +22,16 @@ const DELETE_DUPLICATE_ALARMS = true;
 // (aligned lists), currentFocus and taskLogResponse (text).
 // Output: JSON string set via Script.setShortcutOutput()
 
-const CALENDAR_ALARMS_ACTIONS = "Calendar Alarms Actions";
+// A legacy installer downloads only three files. Until the menu is installed,
+// keep its original receiver working for new and previously cached events.
+const CALENDAR_ALARMS_ACTIONS = (() => {
+  try {
+    const fm = FileManager.iCloud();
+    if (fm.documentsDirectory && !fm.fileExists(fm.joinPath(fm.documentsDirectory(), "Calendar Alarms Menu.js")))
+      return "Calendar Alarms Actions";
+  } catch (_) {}
+  return "Calendar Alarms";
+})();
 
 // Path config
 // This expects one Scriptable file bookmark:
@@ -100,7 +110,7 @@ const output = {
 
 let lockoutCachePath = "";
 let lockoutCachePathAttempted = false;
-let disabledCalendarNames = [];
+let calendarSettings = { disabledCalendars: [], skipAlarmsDuringSleep: false };
 const deferredQRDeletes = new Map();
 
 function normalizeShortcutInputArray(raw) {
@@ -118,7 +128,9 @@ function normalizeShortcutInputArray(raw) {
 
 function normalizeShortcutAction(raw) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    const original = typeof raw.name === "string" ? raw.name.trim() : "";
+    const name = original === "Calendar Alarms Actions" || original === "Calendar Alarms"
+      ? CALENDAR_ALARMS_ACTIONS : original;
     const input = normalizeShortcutInputArray(raw.input);
     const silenceAlarm = raw.silenceAlarm === true;
     return { name, input, silenceAlarm };
@@ -320,8 +332,8 @@ function safeJSONParse(str) {
 }
 
 async function getEnabledAlarmSourceCalendars() {
-  const disabled = Array.isArray(disabledCalendarNames)
-    ? disabledCalendarNames
+  const disabled = Array.isArray(calendarSettings.disabledCalendars)
+    ? calendarSettings.disabledCalendars
       .map((name) => String(name ?? "").trim())
       .filter((name) => name.length > 0)
     : [];
@@ -505,10 +517,9 @@ function readRequiredState(fm, path) {
   return raw;
 }
 
-async function loadDisabledCalendarNames(fm, settingsPath) {
-  // An absent settings file means no calendar exclusions. An existing file
-  // must be available locally: never wait for iCloud or guess its exclusions.
-  if (!fm.fileExists(settingsPath)) return [];
+async function loadCalendarSettings(fm, settingsPath) {
+  const defaults = { disabledCalendars: [], skipAlarmsDuringSleep: false };
+  if (!fm.fileExists(settingsPath)) return defaults;
   const raw = readRequiredState(fm, settingsPath);
   const parsed = safeJSONParse(raw);
 
@@ -516,12 +527,15 @@ async function loadDisabledCalendarNames(fm, settingsPath) {
     throw new Error(`settings.json is not a valid JSON dictionary. (${parsed.err ?? "invalid root value"})`);
   }
 
-  if (typeof parsed.val.disabledCalendars === "undefined") return [];
-  if (!Array.isArray(parsed.val.disabledCalendars)) {
+  const settings = { ...defaults, ...parsed.val };
+  if (!Array.isArray(settings.disabledCalendars)) {
     throw new Error("settings.json disabledCalendars must be a list.");
   }
 
-  return parsed.val.disabledCalendars;
+  if (typeof settings.skipAlarmsDuringSleep !== "boolean") {
+    throw new Error("settings.json skipAlarmsDuringSleep must be a boolean.");
+  }
+  return settings;
 }
 
 async function safeWriteString(fm, path, content) {
@@ -620,6 +634,7 @@ function parseEngineInput(value) {
     taskLogResponseRaw: taskLogResponse,
     completionOnly: taskLogResponse.trim().length > 0,
     nativePlaybackV2: value.nativePlaybackV2 === true,
+    deferQRBanner: Number(value.deferQRBanner) === 1,
     restartBufferSeconds: Number.isFinite(Number(value.restartBufferSeconds)) ? Math.max(0, Number(value.restartBufferSeconds)) : 5,
     reliableQRHandoff: value.reliableQRHandoff === true,
     currentLocation: null,
@@ -770,13 +785,25 @@ async function applyTaskLogCompletions(input, registryAfter) {
     if (taskIDs.some((id) => explicitlyIncomplete.has(id))) continue;
     const remainingIDs = taskIDs.filter((id) => !completedIDs.has(id));
     if (remainingIDs.length && !await checkTaskIDsCompleteFailOpen(remainingIDs)) continue;
-    const previous = ownedAlarmSlots(entry, true);
-    entry.taskSatisfied = true;
-    entry.taskCheckFirstFireHandled = true;
-    setTaskCheck(entry, 0);
-    cancelQRLoop(entry);
-    retireReplacedAlarms(entry, previous, input.iosAlarms);
+    completeTaskOccurrence(entry, input.iosAlarms);
   }
+}
+
+function completeTaskOccurrence(entry, iosAlarms) {
+  const previous = ownedAlarmSlots(entry, true);
+  // Completion can land on either side of Create Alarm. Retain an unseen
+  // proposal so a later confirmation can remove it without rearming a task.
+  const move = entry.qrScanMove;
+  const slot = move && parseHHMMString(move.hhmm);
+  if (slot && findIOSMatches(iosAlarms, entry.alarmName, slot.hh, slot.mm)) {
+    previous.push({epoch: move.epoch, hhmm: move.hhmm});
+    delete entry.qrScanMove;
+  }
+  entry.taskSatisfied = true;
+  entry.taskCheckFirstFireHandled = true;
+  setTaskCheck(entry, 0);
+  cancelQRLoop(entry);
+  retireReplacedAlarms(entry, previous, iosAlarms);
 }
 
 function findIOSMatches(iosAlarms, name, hh, mm) {
@@ -1181,6 +1208,7 @@ function hasTaskLoop(entry) {
 }
 
 function setTaskCheck(entry, epoch) {
+  delete entry.qrScanPlan;
   entry.taskCheckFireTime = Number(epoch) > 0 ? floorToMinute(epoch) : 0;
   entry.taskCheckHHMM = entry.taskCheckFireTime ? epochToHHMMString(entry.taskCheckFireTime) : "";
   if (hasTaskLoop(entry)) {
@@ -1203,7 +1231,7 @@ function syncScannerPointers(entry) {
   entry.qrBackupHHMM = entry.qrBackupFireTime ? entry.qrFallbackHHMM : "";
 }
 
-function ownedAlarmSlots(entry, includePrevious = false) {
+function ownedAlarmSlots(entry, includePrevious = false, includeSleepSkipped = false) {
   const fields = [
     ["nextFireTime", "nextFireHHMM"], ["taskCheckFireTime", "taskCheckHHMM"],
     ["qrRestartFireTime", "qrRestartHHMM"], ["qrFallbackFireTime", "qrFallbackHHMM"],
@@ -1214,7 +1242,7 @@ function ownedAlarmSlots(entry, includePrevious = false) {
   const seen = new Set();
   for (const [timeKey, mirrorKey] of fields) {
     const epoch = Number(entry[timeKey]) || 0;
-    if (epoch <= 0) continue;
+    if (epoch <= 0 || (!includeSleepSkipped && entry.sleepSkippedFireTimes?.includes(epoch))) continue;
     const hhmm = entry[mirrorKey] || epochToHHMMString(epoch);
     if (seen.has(hhmm)) continue;
     seen.add(hhmm);
@@ -1250,7 +1278,7 @@ function cleanupRetiredAlarms(entry, iosAlarms) {
 
 function isCleanupProtected(entry, slot, now = nowEpoch()) {
   const age = now - Number(slot.epoch);
-  return !entry.qrCodeID && !entry.silenceAlarm && !entry.taskSatisfied &&
+  return !entry.qrCodeID && !entry.silenceAlarm && !entry.taskSatisfied && !entry.sleepSkippedFireTimes?.includes(slot.epoch) &&
     age >= 0 && age < CLEANUP_GRACE_SEC;
 }
 
@@ -1297,6 +1325,12 @@ function expireRegistryEntries(registry, iosAlarms) {
 
 function cleanupScannedQRLoops(registry, iosAlarms) {
   for (const entry of registry) {
+    // Legacy records may already have a retry beyond the configured cutoff.
+    if (entry.qrCodeID && hasTaskLoop(entry) && entry.taskCheckFireTime > rescheduleDeadline(entry)) {
+      const previous = ownedAlarmSlots(entry, true);
+      setTaskCheck(entry, 0);
+      retireReplacedAlarms(entry, previous, iosAlarms);
+    }
     if (entry.taskSatisfied || (!entry.qrActive && !entry.qrPending && Number(entry.firstQRFireTime) > 0)) {
       const previous = ownedAlarmSlots(entry, true);
       if (entry.taskSatisfied) setTaskCheck(entry, 0);
@@ -1304,6 +1338,44 @@ function cleanupScannedQRLoops(registry, iosAlarms) {
       retireReplacedAlarms(entry, previous, iosAlarms);
     }
     cleanupRetiredAlarms(entry, iosAlarms);
+  }
+}
+
+// A scan never trusts the return value of Create Alarm. The native Engine
+// supplies a new Clock snapshot on the confirmation call. A normal Engine
+// invocation can finish an interrupted handoff using the same rule.
+function confirmScannedChecks(registry, iosAlarms, ticket) {
+  const now = nowEpoch();
+  for (const entry of registry) {
+    const move = entry.qrScanMove;
+    if (!move || (ticket && move.ticket !== ticket)) continue;
+    const slot = parseHHMMString(move.hhmm);
+    if (!slot || !(move.from > 0 && move.epoch > move.from) || !Number.isFinite(move.epoch)) {
+      delete entry.qrScanMove;
+      continue;
+    }
+    const matches = iosAlarms.filter(a => a.name === entry.alarmName && a.hh === slot.hh && a.mm === slot.mm);
+    const current = !entry.taskSatisfied && !entry.qrActive && !entry.qrPending &&
+      hasTaskLoop(entry) && entry.qrCodeID && entry.taskCheckFireTime === move.from;
+    const enabled = matches.some(a => a.isEnabled);
+    // Don't abandon a pending move because a concurrent invocation read
+    // Clock before the Scanner could dispatch create_alarms. If the original
+    // fires first, it remains authoritative. Retain the target long enough
+    // to remove a late creation after that original check has advanced.
+    if (!enabled && now < move.epoch) {
+      if (ticket && current) addError("Clock hasn't confirmed the new check for " + entry.alarmName +
+        ". The original check was kept.");
+      continue;
+    }
+    const prior = ownedAlarmSlots(entry, true);
+    if (matches.length) prior.push({epoch: move.epoch, hhmm: move.hhmm});
+    delete entry.qrScanMove;
+    if (current && enabled && move.epoch <= rescheduleDeadline(entry) &&
+        !duringSleep(entry.sleepWindows, move.epoch) && epochToHHMMString(move.epoch) === move.hhmm) {
+      setTaskCheck(entry, move.epoch);
+    }
+    if (!entry.qrActive && !entry.qrPending) cancelQRLoop(entry);
+    retireReplacedAlarms(entry, prior, iosAlarms);
   }
 }
 
@@ -1390,9 +1462,11 @@ function computeRegistryPatch(regBefore, regAfter) {
 
 function schedulingFingerprint(entry) {
   return JSON.stringify([entry.nextFireTime, entry.taskCheckFireTime,
+    entry.qrScanPlan, entry.qrScanMove,
     entry.qrRestartFireTime, entry.qrFallbackFireTime, entry.qrGeneration, entry.nativePlaybackID,
     entry.firstQRFireTime, entry.maxReschedules, entry.taskSatisfied,
-    entry.taskCheckFirstFireHandled, entry.qrPending, entry.lastHandledFireTime]);
+    entry.taskCheckFirstFireHandled, entry.qrPending, entry.lastHandledFireTime, entry.sleepSkippedFireTimes, entry.sleepWindows,
+    entry.retiredAlarmTimes]);
 }
 
 function applyRegistryPatch(regOnDiskNow, patch, iosAlarms = []) {
@@ -1412,8 +1486,18 @@ function applyRegistryPatch(regOnDiskNow, patch, iosAlarms = []) {
     else output.debug.rejectedScheduleKeys.push(k);
   }
   for (const [k, upd] of patch.fieldUpdates) {
-    if (!current(k)) continue;
     const e = diskMap.get(k), before = patch.beforeMap.get(k);
+    // A scan can commit while a completion report waits for the lock.
+    // Apply the validated completion to the same task occurrence on disk
+    // instead of losing the report or restoring pre-scan alarm pointers.
+    if (upd.updates.taskSatisfied === true && e && before && !e.taskSatisfied &&
+        (before.qrScanPlan || before.qrScanMove || e.qrScanMove) && hasTaskLoop(e) &&
+        JSON.stringify(e.taskIDs) === JSON.stringify(before.taskIDs) &&
+        schedulingFingerprint(before) !== schedulingFingerprint(e)) {
+      completeTaskOccurrence(e, iosAlarms);
+      continue;
+    }
+    if (!current(k)) continue;
     const scannedWhileComputing = before.qrActive === true && e.qrActive !== true;
     for (const [f, v] of Object.entries(upd.updates)) e[f] = v;
     for (const f of upd.deletes) delete e[f];
@@ -1432,6 +1516,7 @@ function filterOutputAgainstCommittedSchedule(registry, iosAlarms, registryBefor
   const opKey = (alarm) => keyFor(alarm.name, `${alarm.hh}:${alarm.mm}`);
   const desired = new Set();
   const future = new Map();
+  const skipped = new Set();
   for (const entry of registry) {
     for (const slot of ownedAlarmSlots(entry)) {
       const key = keyFor(entry.alarmName, slot.hhmm);
@@ -1463,9 +1548,11 @@ function filterOutputAgainstCommittedSchedule(registry, iosAlarms, registryBefor
   // A rejected concurrent schedule must not reconcile against its stale
   // Clock snapshot, including times that disappeared from the new schedule.
   for (const entry of [...registryBefore, ...registry]) {
-    if (!rejected.has(registryKey(entry))) continue;
-    for (const slot of ownedAlarmSlots(entry, true).concat(entry.retiredAlarmTimes || [])) {
-      blocked.add(keyFor(entry.alarmName, slot.hhmm));
+    if (!entry.sleepSkippedFireTimes?.length && !rejected.has(registryKey(entry))) continue;
+    for (const slot of ownedAlarmSlots(entry, true, true).concat(entry.retiredAlarmTimes || [])) {
+      const key = keyFor(entry.alarmName, slot.hhmm);
+      if (entry.sleepSkippedFireTimes?.includes(slot.epoch)) skipped.add(key);
+      if (rejected.has(registryKey(entry))) blocked.add(key);
     }
   }
   // Disabled-alarm cleanup runs after every successful commit, including
@@ -1487,6 +1574,9 @@ function filterOutputAgainstCommittedSchedule(registry, iosAlarms, registryBefor
   });
   output.alarmsToDelete = output.alarmsToDelete.filter((alarm) => {
     const key = opKey(alarm);
+    // A proposed retry can share a personal Clock label and time. Only a
+    // previously armed slot still awaiting confirmed cleanup owns a deletion.
+    if (skipped.has(key) && !owned.has(key)) return false;
     if (rejected.has(alarm._ownerKey) || blocked.has(key) || (alarm._cleanup && protectedKeys.has(key))) return false;
     const matches = iosAlarms.filter((a) => opKey(a) === key);
     if (completionOnly && future.has(key)) return false;
@@ -1543,7 +1633,8 @@ function inferFiredOwnedAlarms(iosAlarms, registryArr, nowSec) {
       const age = nowSec - epoch;
       // Never treat a future alarm as fired. Accept delayed launches, using
       // the stored schedule transition to consume each purpose only once.
-      if (epoch <= 0 || age < 0 || age > FIRED_ALARM_GRACE_SEC || epoch <= Number(entry.lastHandledFireTime || 0)) continue;
+      if (epoch <= 0 || age < 0 || age > FIRED_ALARM_GRACE_SEC || epoch <= Number(entry.lastHandledFireTime || 0) ||
+          entry.sleepSkippedFireTimes?.includes(epoch)) continue;
       const hhmm = parseHHMMString(entry[mirror]) || epochToHHMM(epoch);
       const count = findIOSMatches(iosAlarms, entry.alarmName, hhmm.hh, hhmm.mm);
       if (!count) continue;
@@ -1851,8 +1942,10 @@ function rescheduleNumber(value, fallback, min, max) {
 }
 
 function rescheduleDeadline(entry) {
-  if (!entry.rescheduleMode) return Infinity; // Legacy definitions retain their timing.
-  return Number(entry.calcFireTime) + entry.rescheduleWindowMinutes * 60;
+  // Older QR task definitions use the same window as the editor, while
+  // ordinary legacy alarms keep their original context retry rules.
+  if (!entry.rescheduleMode && !(entry.qrCodeID && hasTaskLoop(entry))) return Infinity;
+  return Number(entry.calcFireTime) + rescheduleNumber(entry.rescheduleWindowMinutes, 120, 0, 1440) * 60;
 }
 
 function hasContextRetryTiming(entry) {
@@ -1860,7 +1953,7 @@ function hasContextRetryTiming(entry) {
     : normalizeReschedMinutesRange(entry.reschedMinutes).min > 0;
 }
 
-async function findSmartCalendarTime(entry, fireEpoch, candidate, deadline) {
+async function findSmartCalendarTime(entry, fireEpoch, candidate, deadline, scanWindows) {
   const names = Array.isArray(entry.conflictingCalendars) ? entry.conflictingCalendars : [];
   if (!names.length || entry.contextEnabled === false) return candidate;
   try {
@@ -1879,6 +1972,9 @@ async function findSmartCalendarTime(entry, fireEpoch, candidate, deadline) {
         }
       }
     }
+    // Retain only time ranges. A scan can then honor the same busy periods
+    // without doing Calendar I/O while holding the Scanner's registry lock.
+    if (scanWindows) scanWindows.push(...intervals.sort((a, b) => a[0] - b[0]));
     let ready = candidate;
     while (ready <= deadline) {
       let next = ready;
@@ -1896,16 +1992,19 @@ async function findSmartCalendarTime(entry, fireEpoch, candidate, deadline) {
   }
 }
 
-async function computeRescheduleTime(entry, fireEpoch, currentFocus, currentLocation, includeTaskBaseline) {
+async function computeRescheduleTime(entry, fireEpoch, currentFocus, currentLocation, includeTaskBaseline, scanWindows) {
   if (!entry.rescheduleMode) {
     const legacyEntry = entry.contextEnabled === false
       ? {...entry, silenceIfDriving: "OFF", conflictingCalendars: [], locationMode: "off"} : entry;
-    return computeLegacyRescheduleTime(legacyEntry, fireEpoch, currentFocus, currentLocation, includeTaskBaseline);
+    const next = await computeLegacyRescheduleTime(legacyEntry, fireEpoch, currentFocus, currentLocation, includeTaskBaseline);
+    return next > rescheduleDeadline(entry) ? null : next;
   }
   const deadline = rescheduleDeadline(entry);
   const interval = Number(entry.rescheduleIntervalMinutes);
-  // Task repetition keeps its own cadence. Fixed context retries are exactly periodic.
-  let candidate = fireEpoch + (includeTaskBaseline ? Number(entry.taskLoopMin) : interval) * 60;
+  // Clock and the scanner work in minutes. Startup seconds must not add a
+  // minute, exceed an inclusive deadline, or create a retry at interval zero.
+  const fireMinute = floorToMinute(fireEpoch);
+  let candidate = fireMinute + (includeTaskBaseline ? Number(entry.taskLoopMin) : interval) * 60;
   if (entry.rescheduleMode === "smart" && !includeTaskBaseline && entry.contextEnabled !== false) {
     if (entry.locationMode === "whitelist" && currentLocation && entry.locations.length) {
       let nearest = null;
@@ -1917,13 +2016,13 @@ async function computeRescheduleTime(entry, fireEpoch, currentFocus, currentLoca
       }
       if (!inside && nearest) {
         const minutes = estimateDriveMinutes(currentLocation.lat, currentLocation.lon, nearest.lat, nearest.lon);
-        candidate = Math.max(candidate, fireEpoch + minutes * 60);
+        candidate = Math.max(candidate, fireMinute + minutes * 60);
       }
     }
   }
   candidate = Math.ceil(candidate / 60) * 60;
   if (candidate > deadline || !Number.isFinite(candidate)) return null;
-  if (entry.rescheduleMode === "smart") candidate = await findSmartCalendarTime(entry, fireEpoch, candidate, deadline);
+  if (entry.rescheduleMode === "smart") candidate = await findSmartCalendarTime(entry, fireEpoch, candidate, deadline, scanWindows);
   if (!Number.isFinite(candidate) || candidate <= fireEpoch || candidate > deadline) return null;
   return candidate;
 }
@@ -2200,9 +2299,13 @@ async function processFiredAlarm(input, registryAfter, fired, allowQR) {
 
     let payload = null;
     if (loopsRemaining > 0) {
-      const next = await computeRescheduleTime(entry, now, input.currentFocus, input.currentLocation, true);
+      const windows = hasQR ? [] : null;
+      const next = await computeRescheduleTime(entry, now, input.currentFocus, input.currentLocation, true, windows);
       setTaskCheck(entry, Number.isFinite(next) ? next : 0);
       if (Number.isFinite(next)) {
+        // Only a task check that was actually budgeted may move on scan.
+        // The last booked check can move even when the counter reaches zero.
+        if (hasQR) entry.qrScanPlan = {due: next, windows};
         entry.maxReschedules = loopsRemaining - 1;
         queueAddIOSIfMissing(input.iosAlarms, name, next);
         payload = {name, ...epochToHHMM(next)};
@@ -2365,7 +2468,8 @@ async function tryFastPath(input, registryAfter) {
 }
 
 // ---------- Verifier ----------
-async function buildExpectedAlarms(nowSec, calcMinSec, calcMaxSec) {
+async function buildCalendarSchedule(nowSec) {
+  const calcMinSec = nowSec - TTL_HARD_SEC, calcMaxSec = nowSec + WINDOW_FUTURE_SEC;
   // still fetch events ±7 days because offsets can pull calcFireTime into our window
   const start = new Date((nowSec - 7 * 86400) * 1000);
   const end = new Date((nowSec + 7 * 86400) * 1000);
@@ -2379,6 +2483,10 @@ async function buildExpectedAlarms(nowSec, calcMinSec, calcMaxSec) {
   }
 
   const expected = new Map(); // key -> expectedEntry
+  const sleepEvents = calendarSettings.skipAlarmsDuringSleep
+    ? events.filter(ev => ev.title === "Sleep" && ev.endDate > ev.startDate &&
+      !calendarSettings.disabledCalendars.some(name => String(name).trim() === ev.calendar?.title)) : [];
+  const sleepOwners = new Map();
 
   for (const ev of events) {
     const notes = String(ev.notes ?? "");
@@ -2430,6 +2538,7 @@ async function buildExpectedAlarms(nowSec, calcMinSec, calcMaxSec) {
         continue;
       }
 
+      if (sleepEvents.includes(ev)) sleepOwners.set(key, ev);
       expected.set(key, {
         ...a,
         calcFireTime,
@@ -2448,14 +2557,66 @@ async function buildExpectedAlarms(nowSec, calcMinSec, calcMaxSec) {
     }
   }
 
-  return expected;
+  return { expected, sleepEvents, sleepOwners };
 }
 
-async function runVerifier(input, registryAfter) {
+// Keep just the windows that could affect this occurrence or one of its retries.
+function sleepWindowsFor(schedule, entry) {
+  const owner = schedule.sleepOwners.get(registryKey(entry));
+  const first = entry.calcFireTime, last = first + TTL_HARD_SEC;
+  return schedule.sleepEvents.filter(ev => ev !== owner &&
+    ev.endDate.getTime() > first * 1000 && ev.startDate.getTime() < last * 1000)
+    .map(ev => [ev.startDate.getTime() / 1000, ev.endDate.getTime() / 1000]);
+}
+
+function duringSleep(windows, epoch) {
+  return windows?.some(([start, end]) => epoch > start && epoch < end);
+}
+
+// Preserve the actual retry/Clock times so changing Sleep can restore any
+// still-future ring. A ring already skipped is never replayed on a later sync.
+function updateSleepSkips(registry, schedule, iosAlarms, beforeFiring = false) {
+  const now = nowEpoch();
+  for (const entry of registry) {
+    const previous = entry.sleepSkippedFireTimes || [];
+    if (!calendarSettings.skipAlarmsDuringSleep) delete entry.sleepWindows;
+    else if (schedule) entry.sleepWindows = sleepWindowsFor(schedule, entry);
+    // A Calendar failure leaves the last verified windows in place. These
+    // cover new follow-ups as well as Clock slots from the previous sync.
+    if (!previous.length && !entry.sleepWindows?.length) continue;
+    const slots = ownedAlarmSlots(entry, false, true);
+    const skipped = slots.filter(({ epoch }) => (previous.includes(epoch) && epoch <= now) ||
+      duringSleep(entry.sleepWindows, epoch)).map(slot => slot.epoch);
+    if (skipped.length) entry.sleepSkippedFireTimes = skipped;
+    else delete entry.sleepSkippedFireTimes;
+    if (beforeFiring) {
+      // A visible slot from the incoming registry was previously armed. A
+      // new retry calculated in this invocation has never owned a Clock alarm.
+      const newlyHidden = slots.filter(slot => skipped.includes(slot.epoch) && !previous.includes(slot.epoch));
+      if (newlyHidden.length) retireReplacedAlarms(entry, newlyHidden, iosAlarms);
+    }
+    for (const slot of slots) {
+      if (slot.epoch > now && previous.includes(slot.epoch) && !skipped.includes(slot.epoch) && !entry.taskSatisfied) {
+        queueAddIOSIfMissing(iosAlarms, entry.alarmName, slot.epoch);
+      }
+    }
+    // A fresh invocation during Sleep must not resume an old player waiting
+    // for a skipped restart. Keep any separate, eligible task check intact.
+    if ((entry.qrActive || entry.qrPending) && skipped.includes(entry.qrRestartFireTime) &&
+        (entry.qrRestartFireTime <= now || (beforeFiring && duringSleep(entry.sleepWindows, now)))) {
+      const owned = ownedAlarmSlots(entry);
+      cancelQRLoop(entry);
+      syncScannerPointers(entry);
+      retireReplacedAlarms(entry, owned, iosAlarms);
+    }
+  }
+}
+
+function runVerifier(input, registryAfter, schedule) {
   const now = nowEpoch(), nowMinute = floorToMinute(now);
-  const expected = await buildExpectedAlarms(now, now - TTL_HARD_SEC, now + WINDOW_FUTURE_SEC);
   // A failed fetch is not evidence that calendar definitions were removed.
-  if (expected === null) return registryAfter;
+  if (!schedule) return registryAfter;
+  const { expected } = schedule;
   const registry = new Map(dropRegistryDuplicatesRandom(registryAfter).map((e) => [registryKey(e), e]));
   const calendarFields = ["status", "offsetMin", "reference", "qrCodeID", "qrSoundPath", "qrVol",
     "qrShortcutsOnScan", "shortcutsOnTrigger", "silenceAlarm", "locationMode", "locations", "radiusMeters",
@@ -2525,6 +2686,9 @@ async function runVerifier(input, registryAfter) {
   }
   for (const [key, exp] of expected) {
     if (registry.has(key) || exp.calcFireTime < now) continue;
+    // An occurrence that was never scheduled owns no Clock alarm. Leave a
+    // personal alarm with a coincidentally matching name and time alone.
+    if (calendarSettings.skipAlarmsDuringSleep && duringSleep(sleepWindowsFor(schedule, exp), exp.calcFireTime)) continue;
     const entry = ensureRegistryEntryShape(deepClone(exp));
     registry.set(key, entry);
     queueAddIOSIfMissing(input.iosAlarms, entry.alarmName, entry.nextFireTime);
@@ -2544,8 +2708,8 @@ function nativeSoundRelativePath(name) {
 }
 async function notifyNativeQRStart(fm, registryPath, scannerLastOpenedPath, activationIDs) {
   if (!activationIDs.size) return;
-  // Startup-only, inside the existing Engine invocation. A committed activation
-  // is attempted once; notification failures never disable native playback.
+  // The player requests this banner once, just before its first clip.
+  // Re-read the registry here because a task refresh or scan may have reset it.
   const identifier = 'calendar-alarms-qr-menu-v1';
   const deadline = Date.now() + 1200;
   const step = async operation => {
@@ -2613,7 +2777,7 @@ function prepareReliableQRHandoff(registry) {
   const recovery = new Map();
   for (const entry of activeRows) {
     for (const [time, mirror] of [["qrRestartFireTime", "qrRestartHHMM"], ["qrFallbackFireTime", "qrFallbackHHMM"]]) {
-      if (!(Number(entry[time]) > nowEpoch() + 2)) continue;
+      if (!(Number(entry[time]) > nowEpoch() + 2) || entry.sleepSkippedFireTimes?.includes(entry[time])) continue;
       const clock = parseHHMMString(entry[mirror]) || epochToHHMM(entry[time]);
       const alarm = {name: entry.alarmName, hh: clock.hh, mm: clock.mm};
       if (!deferred.has(key(alarm))) recovery.set(key(alarm), alarm);
@@ -2653,6 +2817,26 @@ function prepareReliableQRHandoff(registry) {
 }
 
 // ---------- MAIN ----------
+// This is a notification-only callback from the native player's first-clip
+// branch. Never run scheduling, calendar reads or registry writes on this path.
+if (typeof args.shortcutParameter?.notifyQRStart === "string") {
+  try {
+    const id = args.shortcutParameter.notifyQRStart.trim();
+    if (id) {
+      const files = getFileManager();
+      const dir = resolveOpenHabitsDirs(files, resolveShortcutsRootOrThrow(files)).calendarAlarms;
+      await notifyNativeQRStart(files, files.joinPath(dir, FILES.registry),
+        files.joinPath(dir, FILES.scannerLastOpened), new Set([id]));
+    }
+  } catch (error) {
+    addError("WARN: QR startup notification unavailable: " + String(error));
+  }
+  Script.setShortcutOutput(JSON.stringify({errorRegistry: errors.join("\n")}));
+  Script.complete();
+  return;
+}
+
+let scheduleChecked = false, scheduleAttempted = false;
 let input;
 try {
   input = parseEngineInput(args.shortcutParameter);
@@ -2687,7 +2871,7 @@ const settingsPath = fm.joinPath(baseDir, SETTINGS_FILENAME);
 
 try {
 // Validate settings before changing state. Completion cleanup does not use calendars.
-if (!input.completionOnly) disabledCalendarNames = await loadDisabledCalendarNames(fm, settingsPath);
+if (!input.completionOnly) calendarSettings = await loadCalendarSettings(fm, settingsPath);
 
 // Phase A — Setup files
 await ensureFile(fm, registryPath, "[]");
@@ -2701,13 +2885,38 @@ let registryBefore = await loadRegistry(fm, registryPath);
 registryBefore = dropRegistryDuplicatesRandom(registryBefore);
 let registryAfter = deepClone(registryBefore);
 
+// The existing completion-only Shortcut route reads Clock and performs
+// cleanup without starting playback, syncing the Calendar or running triggers.
+const scanTicket = /^confirm-qr-scan\/(\d+-\d+)$/.exec(input.taskLogResponseRaw.trim())?.[1];
+if (scanTicket || !input.completionOnly) confirmScannedChecks(registryAfter, input.iosAlarms, scanTicket);
 if (!input.completionOnly) registryAfter = expireRegistryEntries(registryAfter, input.iosAlarms);
-await applyTaskLogCompletions(input, registryAfter);
+if (!scanTicket) await applyTaskLogCompletions(input, registryAfter);
 if (!input.completionOnly) {
+  // A freshly enabled rule or edited Sleep event also applies when this
+  // invocation was launched by a pending Clock alarm from the old schedule.
+  let schedule;
+  if (calendarSettings.skipAlarmsDuringSleep) {
+    scheduleAttempted = true;
+    schedule = await buildCalendarSchedule(nowEpoch());
+    // An older registry has no verified Sleep decisions to fall back on.
+    if (!schedule && registryAfter.some(entry => !Array.isArray(entry.sleepWindows))) {
+      throw new Error("Sleep intervals could not be read from Calendar.");
+    }
+  }
+  updateSleepSkips(registryAfter, schedule, input.iosAlarms, true);
   cleanupScannedQRLoops(registryAfter, input.iosAlarms);
   serializeExistingQRLoops(registryAfter, input.iosAlarms);
   const fast = await tryFastPath(input, registryAfter);
-  if (!fast.handled) registryAfter = await runVerifier(input, registryAfter);
+  // Without fresh Calendar data, only service an already armed, verified
+  // firing. A standalone sync must not modify the previous schedule.
+  if (schedule === null && !fast.handled) throw new Error("Sleep intervals could not be read from Calendar.");
+  if (!fast.handled || schedule) {
+    scheduleAttempted = true;
+    schedule ??= await buildCalendarSchedule(nowEpoch());
+    registryAfter = runVerifier(input, registryAfter, schedule);
+    scheduleChecked = !!schedule;
+  }
+  updateSleepSkips(registryAfter, schedule, input.iosAlarms);
 }
 
 // Migrate an already-active occurrence once; restarts retain this activation ID.
@@ -2738,6 +2947,8 @@ if (registryMigrationNeeded || !registryEquals(registryBefore, registryAfter)) {
   } else commitOK = false;
 } else committedRegistry = registryAfter;
 if (!commitOK) {
+  scheduleChecked = false;
+  if (!errors.length) addError("ERR: Calendar schedule could not be committed.");
   output.alarmsToAdd = [];
   output.alarmsToDelete = [];
   output.triggerShortcutsToRunDetailed = [];
@@ -2779,7 +2990,15 @@ if (output.nativePlaybackPlan.enabled === 1) {
   // after the commit may post; rejected concurrent proposals cannot duplicate it.
   const startedIDs = new Set(registryAfter.filter(row => row.qrActive === true &&
     row.nativePlaybackID && !previousIDs.has(row.nativePlaybackID)).map(row => row.nativePlaybackID));
-  await notifyNativeQRStart(fm, registryPath, scannerLastOpenedPath, startedIDs);
+  if (input.deferQRBanner) {
+    // Only a newly committed activation gets a banner. The native player
+    // passes this ID back after trigger work, mute and clip-fit checks.
+    const plan = output.nativePlaybackPlan;
+    plan.qrBannerID = startedIDs.has(plan.activationID) ? plan.activationID : "";
+  } else {
+    // A previous shortcut version may still be installed while iCloud syncs.
+    await notifyNativeQRStart(fm, registryPath, scannerLastOpenedPath, startedIDs);
+  }
 }
 
 // Finalize output
@@ -2809,5 +3028,21 @@ function finalizeErrorRegistry(errLines) {
 }
 
 output.errorRegistry = finalizeErrorRegistry(errors);
+// Device-local planning receipt. Clock applies the returned changes after this
+// script exits. Never report a trigger-only, failed or cleanup pass as a sync.
+if (scheduleAttempted && !input.completionOnly && (scheduleChecked || output.errorRegistry)) {
+  try {
+    const device = FileManager.local();
+    const receipt = device.joinPath(device.cacheDirectory(), "ca-last-check.json");
+    let last = {};
+    try { if (device.fileExists(receipt)) last = JSON.parse(device.readString(receipt)); } catch (_) {}
+    const ok = scheduleChecked && !output.errorRegistry;
+    device.writeString(receipt, JSON.stringify({
+      lastSync: ok ? Date.now() : last.lastSync || null, checkedAt: Date.now(),
+      ok, issue: ok ? "" : output.errorRegistry.slice(0, 600),
+      add: output.alarmsToAdd.length, remove: output.alarmsToDelete.length
+    }));
+  } catch (_) {} // A diagnostics failure must never prevent alarm delivery.
+}
 Script.setShortcutOutput(JSON.stringify(output));
 Script.complete();

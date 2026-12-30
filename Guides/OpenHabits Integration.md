@@ -8,14 +8,14 @@ Calendar Alarms works on its own. Connect OpenHabits Metrics when you want remin
 
 1. Finish [OpenHabits Metrics setup](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/setup.md) and successfully log one metric.
 2. Run **OpenHabits** without input once to install its scripts. Choose **Sync OpenHabits** in the menu. Keep the **Shortcuts** bookmark. You can use this integration without app blocking.
-3. In [Calendar Alarms Actions](../Shortcut%20Actions/Calendar%20Alarms%20Actions.md), find the block under **If PlanRefresh**. Older downloads may still say **Update Lockout Cache**. Set its receiver and any matching shortcut-name check to **OpenHabits**. Keep the original action as the input to both Runtime calls.
+3. In [Calendar Alarms](../Shortcut%20Actions/Calendar%20Alarms.md), find the block under **If PlanRefresh**. Older downloads may still say **Update Lockout Cache**. Set its receiver and any matching shortcut-name check to **OpenHabits**. Keep the original action as the input to both Runtime calls.
 4. Test a reminder and a task alarm with your phone unlocked. Allow file and network access when prompted. Keep any older helpers until your other shortcuts have migrated.
 
 ### Background refresh
 
 Pass the literal text `fetch_new_cache` to **OpenHabits**. Empty input opens the menu. The result is a dictionary containing numeric `cacheOK`. Only 1 means success. The refresh may reuse a snapshot from the last 15 seconds. It never runs the Engine. Calendar Alarms reads `iCloud Drive/Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json` and independently checks its age and completion data. It needs no additional connection settings.
 
-For a custom logging action, use **OpenHabits** and pass a [metric batch or menu command as text](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md). Keep **Calendar Alarms Actions** as the receiver for `openhabits_reminder` and `task_alarm_reset`. Their metric IDs and input objects stay the same.
+For a custom logging action, use **OpenHabits** and pass a [metric batch or menu command as text](https://github.com/CopperPanMan/OpenHabits-Metrics/blob/main/Repo%20Docs/guides/build-your-own-shortcuts.md). Keep **Calendar Alarms** as the receiver for `openhabits_reminder` and `task_alarm_reset`. Their metric IDs and input objects stay the same.
 
 ## Find your metric IDs
 
@@ -32,6 +32,8 @@ For example, **Started Day** can have the ID `started_day`. Examples here work o
 5. Paste the configuration into the calendar event and sync.
 
 With an interval of 30 and two reschedules, an incomplete task can prompt initially and twice more, roughly 30 minutes apart, provided no context gates alter the schedule. It does not repeat indefinitely. All listed IDs must have explicit complete status; a missing metric or failed refresh does not establish completion.
+
+When an alarm also requires a QR scan, an outstanding task check moves relative to the scan. For a ten-minute interval, scanning at 7:03 moves the next eligible task check to 7:13. The original follow-up deadline still applies. The system keeps the earlier check until it confirms the replacement in Clock. Scanning alone does not complete the task.
 
 Completion comes from Metrics' effective-day completion state. A nonempty logged value can count as complete, including `0`; a numeric target is not automatically a completion rule. Use a dedicated completion or timestamp metric for “I did this task.”
 
@@ -55,6 +57,6 @@ For example, a silent non-QR alarm with an OpenHabits Reminder for `started_day`
 
 Test with an incomplete scheduled metric, then log it and refresh the cache. Confirm it disappears from the next reminder. Reminder output uses fresh cached state where possible, with automatic refresh when stale or missing.
 
-You do not need a separate **Task Alarm Resetter** Shortcut or the old inline reminder/completion scripts. The current **Calendar Alarms Actions** and **Calendar Alarms Runtime** handle those operations.
+You do not need a separate **Task Alarm Resetter** Shortcut or the old inline reminder/completion scripts. The current **Calendar Alarms** and **Calendar Alarms Runtime** handle those operations.
 
 For connection problems, see [OpenHabits troubleshooting](Troubleshooting%20and%20Maintenance.md#openhabits-reminders-or-task-checks-fail). For direct action calls, see the [Actions JSON Schema](../Calendar%20Alarms%20Actions%20Schema.md#openhabits-reminder).

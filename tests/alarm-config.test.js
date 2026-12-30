@@ -279,3 +279,14 @@ test('new mode, zero smart interval and zero window round-trip', () => {
   assert.equal(restored.rescheduleIntervalMinutes, 0);
   assert.equal(restored.rescheduleWindowMinutes, 0);
 });
+
+test('the web editor imports the previous built-in name and exports Calendar Alarms', () => {
+  const existing = { name: 'Calendar Alarms Actions', input: [JSON.stringify({ action: 'cue', operation: 'haptic' })] };
+  const alarm = normalizeAlarm({ alarmName: 'Example', shortcutsOnTrigger: [existing], qrShortcutsOnScan: [existing], qrCodeID: 'desk' });
+  const exported = cleanAlarm(alarm);
+  for (const key of ['shortcutsOnTrigger', 'qrShortcutsOnScan']) {
+    assert.equal(alarm[key][0].editorType, 'cue');
+    assert.equal(exported[key][0].name, 'Calendar Alarms');
+    assert.deepEqual(exported[key][0].input, existing.input);
+  }
+});

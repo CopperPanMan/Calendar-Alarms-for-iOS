@@ -35,6 +35,7 @@ function loadTaskLogFunctions(overrides = {}) {
     functionSource('completionDayKey'),
     functionSource('completionScopeForReport'),
     functionSource('completionAppliesToEntry'),
+    functionSource('completeTaskOccurrence'),
     functionSource('applyTaskLogCompletions'),
   ].join('\n'), context);
   return context;
@@ -120,8 +121,8 @@ test('completed metrics reset matching task loops in their completion scope', as
   assert.equal(registry[1].taskSatisfied, false);
 });
 
-test('task alarm maintenance routes through Calendar Alarms Actions', () => {
-  const context = { String, JSON, CALENDAR_ALARMS_ACTIONS: 'Calendar Alarms Actions' };
+test('task alarm maintenance routes through Calendar Alarms', () => {
+  const context = { String, JSON, CALENDAR_ALARMS_ACTIONS: 'Calendar Alarms' };
   vm.createContext(context);
   vm.runInContext(functionSource('makeTaskResetterAction'), context);
 
@@ -130,7 +131,7 @@ test('task alarm maintenance routes through Calendar Alarms Actions', () => {
     { name: 'Morning Tasks', hh: '07', mm: '30' },
   );
 
-  assert.equal(result.name, 'Calendar Alarms Actions');
+  assert.equal(result.name, 'Calendar Alarms');
   assert.deepEqual(JSON.parse(result.input[0]), {
     action: 'task_alarm_reset',
     taskLoopMetricIDs: ['floss'],

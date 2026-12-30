@@ -1,3 +1,5 @@
+// The wake-time fixtures below use New York wall times and the November DST change.
+process.env.TZ = 'America/New_York';
 const fs=require('fs'), vm=require('vm'), assert=require('assert/strict');
 const source=fs.readFileSync(require.resolve('../Calendar Alarms Runtime.js'),'utf8');
 let now=Date.parse('2026-10-02T12:00:00-04:00'), seq=0, disk=new Map(), clouds=new Set();

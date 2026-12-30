@@ -5,7 +5,7 @@
 // Behavior:
 // - Looks for Calendar Alarm Engine.js
 // - Looks for Calendar Alarm QR Scanner.js
-// - Looks for Calendar Alarms Runtime.js
+// - Looks for Calendar Alarms Runtime.js and Calendar Alarms Menu.js
 // - Downloads missing scripts from GitHub
 // - Looks for the Scriptable bookmark named "Shortcuts"
 // - Creates:
@@ -40,6 +40,10 @@ marker: "Script.setShortcutOutput",
 },
 {
 name: "Calendar Alarm QR Scanner.js",
+marker: "Script.setShortcutOutput",
+},
+{
+name: "Calendar Alarms Menu.js",
 marker: "Script.setShortcutOutput",
 },
 {
@@ -376,6 +380,7 @@ try {
 // Return to Shortcuts
 // ---------------------------------------------------------
 
+result.menuStatus = result.ok ? "ready" : "stop";
 Script.setShortcutOutput(
 JSON.stringify(result)
 );

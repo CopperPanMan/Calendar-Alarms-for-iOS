@@ -76,7 +76,7 @@ for (const minutes of [2, 4]) test(`scan preserves a coincident +${minutes} task
   h.at(minutes);
   const fired = await h.engine();
   assert.equal(h.registry()[0].maxReschedules, 0);
-  assert.equal(fired.triggerShortcutsToRunDetailed.filter(x => x.name === 'Calendar Alarms Actions').length, 1);
+  assert.equal(fired.triggerShortcutsToRunDetailed.filter(x => x.name === 'Calendar Alarms').length, 1);
   assert.equal(h.registry()[0].taskCheckFireTime, h.start / 1000 + minutes * 120);
 });
 
@@ -86,7 +86,7 @@ test('a shared task/restart fire handles the task once and creates one alarm per
   const result = await h.engine();
   assert.deepEqual(h.times(), ['12:04', '12:06']);
   assert.equal(h.registry()[0].maxReschedules, 0);
-  assert.equal(result.triggerShortcutsToRunDetailed.filter(x => x.name === 'Calendar Alarms Actions').length, 1);
+  assert.equal(result.triggerShortcutsToRunDetailed.filter(x => x.name === 'Calendar Alarms').length, 1);
 });
 
 test('a launch 45 seconds late handles its owned fire once, while a future alarm waits', async () => {
