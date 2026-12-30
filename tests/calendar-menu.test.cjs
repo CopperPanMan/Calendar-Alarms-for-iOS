@@ -51,10 +51,10 @@ test('all events includes a blank event, skips exclusions and preserves unrelate
   const {api,add,files}=env();
   add(0,'');add(0).calendar.title='Ignored';
   files.set(root+'settings.json',JSON.stringify({disabledCalendars:['Ignored'],unknown:123}));
-  const result=await api.eventsFor({day:'2026-12-30',all:true});
-  assert.equal(result.list.length,1);
-  assert.equal(result.list[0].alarms.length,0);
-  assert.equal(result.list[0].notes,undefined);
+  const result=await api.eventsFor({day:'2026-12-30'});
+  assert.equal(result.window.list.length,1);
+  assert.equal(result.window.list[0].alarms.length,0);
+  assert.equal(result.window.list[0].notes,undefined);
   const prefs=(await api.preferences()).prefs;
   api.saveSettings(prefs,{disabled:['A, B'],sleep:true});
   assert.equal(api.settings().unknown,123);
@@ -261,4 +261,151 @@ test('home shows the next audible alarm and end of Sleep using the existing fetc
   assert.equal(home.upcoming[0].at,h.start+12*60000);
   assert.equal(home.wake,h.start+45*60000);
   assert.ok(!saved.includes('Private'));
+});
+
+test('agenda includes offset spillovers on both sides, even for long events, without exposing private notes',async()=>{
+  const {api,add}=env();
+  const make=(n,offset)=>add(n,'Confidential\n'+JSON.stringify([{alarmName:'Alarm',reference:'end',offsetMin:offset}]));
+  const old=make(-23,'+1h');old.endDate=new Date(+start-3600000);
+  const late=make(20,'-7d');
+  const e=add(0,JSON.stringify([{alarmName:'Second',offsetMin:15},{alarmName:'First',offsetMin:'-5m'}]));
+  make(22,'-7d');
+  const {window,refs}=await api.eventsFor({day:'2026-12-30'});
+  assert.equal(window.list.length,3);
+  assert.deepEqual(plain(window.list[1].alarms.map(a=>a.index)),[1,0]);
+  assert.equal(window.list[0].alarms[0].at,+start);
+  assert.equal(window.list[2].alarms[0].at,+late.endDate-7*86400000);
+  assert.equal(refs[window.list[1].id].start,e.startDate.toISOString());
+  assert(!JSON.stringify(window).includes('Confidential'));
+});
+test('agenda uses local calendar days across DST and elapsed time for offsets',async()=>{
+  const {api}=env();
+  const s={start:new Date(2027,2,14,3,5).toISOString()};
+  assert.equal(api.plannedTime(s,{offsetMin:'-1h'}),Date.parse(s.start)-3600000);
+  assert.equal((await api.eventsFor({day:'2027-03-14'})).window.limit,'2027-03-28');
+  assert.equal((await api.eventsFor({day:'2027-11-07'})).window.limit,'2027-11-21');
+  assert.equal(api.draftTime('2027-03-14',new Date(2027,2,13,22)).getHours(),10);
+  assert.equal(api.draftTime('2027-03-14',new Date(2027,2,14,12,1)).getMinutes(),30);
+  await assert.rejects(api.eventsFor({day:'2027-02-30'}),/valid date/);
+});
+test('sleep suppression, disabled and silent labels do not change the source alarm',async()=>{
+  const {api,add,files}=env();
+  add(0,JSON.stringify([{alarmName:'Wake',offsetMin:20}])).title='Sleep';
+  add(0,JSON.stringify([{alarmName:'First'},{alarmName:'Other',offsetMin:10,silenceAlarm:true},
+    {alarmName:'Last',reference:'end',status:'OFF'}]));
+  files.set(root+'settings.json',JSON.stringify({skipAlarmsDuringSleep:true}));
+  const {list}=(await api.eventsFor({day:'2026-12-30'},new Date(+start-1000))).window;
+  assert(list[0].wake);assert(!list[0].alarms[0].skipped);
+  assert.deepEqual(plain(list[1].alarms.map(a=>a.skipped)),[false,true,false]);
+  assert(list[1].alarms[1].silent && list[1].alarms[2].off);
+  add(0).title='Sleep';
+  assert(!(await api.eventsFor({day:'2026-12-30'},start)).window.list.some(e=>e.wake));
+});
+function nativeHarness(){
+  const mock=env(), {api,events}=mock;
+  const calendarAPI=api.CalendarEvent;
+  let cards=0,syncs=0,writes=0;
+  class Native {
+    static between(...args){return calendarAPI.between(...args);}
+    static presentCreate(){return new Native().presentEdit();}
+    async presentEdit(){
+      cards++;
+      if(mock.cancel)return null;
+      if(mock.fail)throw Error('Card unavailable');
+      if(!this.identifier){
+        this.title='New Test';this.identifier='new';this.notes='Ordinary notes';
+        this.startDate=this.startDate||start;
+        this.endDate=this.endDate||new Date(+start+900000);
+        this.calendar=this.calendar||calendar;
+        events.push(this);
+      }
+      if(mock.edit)mock.edit(this);
+      return this;
+    }
+    save(){writes++;throw Error('unexpected save');}
+    remove(){writes++;throw Error('unexpected delete');}
+  }
+  api.CalendarEvent=Native;
+  api.Calendar.defaultForEvents=async()=>calendar;
+  api.sync=async()=>{syncs++;return 'Already up to date';};
+  return Object.assign(mock,{Native,counts:()=>[cards,syncs,writes],step:api.agendaController()});
+}
+test('selected-date native creation goes to Add Alarm, cancel keeps the saved event and opens its day',async()=>{
+  const h=nativeHarness();
+  const home=await h.step({op:'home'});
+  const day='2027-01-02',nav={...home.nav,day,tab:'events',y:560};
+  const create=await h.step({op:'new',nav});
+  assert.equal(create.page,'event');assert(create.created);assert.equal(create.index,0);
+  assert.equal(h.api.dateKey(new Date(create.event.start)),day);
+  assert.equal(new Date(create.event.start).getHours(),10);
+  assert.equal(Date.parse(create.event.end)-Date.parse(create.event.start),1800000);
+  const back=await h.step({op:'home'});
+  assert.equal(back.nav.day,day);assert.equal(back.nav.tab,'events');assert.equal(back.nav.focus,0);
+  assert.equal(back.agenda.list.length,1);assert.equal(h.events[0].notes,'Ordinary notes');
+  assert.deepEqual(h.counts(),[1,0,0]);
+});
+test('cancel, blank card fallback and an excluded calendar never issue extra calendar writes',async()=>{
+  const h=nativeHarness();
+  const initial=await h.step({op:'home'});
+  h.cancel=true;
+  const cancel=await h.step({op:'new',nav:{...initial.nav,y:900}});
+  assert.equal(cancel.nav.y,900);assert.equal(h.events.length,0);
+  h.cancel=false;h.fail=true;
+  assert((await h.step({op:'new'})).fallback);
+  h.fail=false;
+  h.files.set(root+'settings.json',JSON.stringify({disabledCalendars:['Home']}));
+  const result=await h.step({op:'blank'});
+  assert.match(result.error,/ignored/);
+  assert.equal(result.page,'home');assert.equal(h.events.length,1);
+  assert.deepEqual(h.counts(),[3,0,0]);
+});
+test('native editing checks identity, refreshes moved events, and warns on altered Notes',async()=>{
+  const h=nativeHarness();
+  const e=h.add();e.presentEdit=h.Native.prototype.presentEdit;
+  const nav={day:'2026-12-30',tab:'events',query:'',open:{},y:72};
+  await h.step({op:'browse',nav});
+  h.cancel=true;
+  const cancel=await h.step({op:'native',id:0,nav});
+  assert(!cancel.error);assert.equal(cancel.nav.y,72);
+  h.cancel=false;
+  h.edit=e=>{e.startDate=new Date(+e.startDate+86400000);e.endDate=new Date(+e.endDate+86400000);};
+  const changed=await h.step({op:'native',id:0,nav});
+  assert.equal(changed.nav.day,'2026-12-31');assert.match(changed.notice,/saved/);
+  assert.deepEqual(h.counts(),[2,1,0]);
+  h.edit=e=>{e.notes='';};
+  const warn=await h.step({op:'native',id:0,nav:changed.nav});
+  assert.match(warn.error,/alarm notes/);assert.deepEqual(h.counts(),[3,1,0]);
+  e.identifier='unrelated';
+  assert.match((await h.step({op:'native',id:0,nav:warn.nav})).error,/changed/);
+  assert.deepEqual(h.counts(),[3,1,0]);
+});
+test('direct alarm editor and parent preserve the fire day, scroll and search when crossing midnight',async()=>{
+  const h=nativeHarness(),e=h.add(1,JSON.stringify([{alarmName:'Reminder',offsetMin:'-1d'}]));
+  const nav={day:'2026-12-30',tab:'alarms',query:'rem',search:true,open:{},y:190};
+  await h.step({op:'browse',nav});
+  const form=await h.step({op:'alarm',id:0,index:0,nav});
+  assert.equal(form.event.alarms[0].alarmName,'Reminder');
+  const parent=await h.step({op:'parent'});
+  assert.equal(parent.nav.day,h.api.dateKey(e.startDate));
+  assert.equal(parent.nav.tab,'events');assert.equal(parent.nav.origin.y,190);
+  assert.equal(parent.nav.origin.query,'rem');assert.equal(parent.nav.focus,0);
+});
+test('new event and reviewed alarm addition use separate native steps and restore updated event',async()=>{
+  const h=nativeHarness();
+  const nav={day:'2026-12-30',tab:'events',query:'',open:{},y:0};
+  await h.step({op:'browse',nav});
+  await h.step({op:'new',nav});
+  let calls=0;
+  h.api.call=async(_,key)=>{
+    calls++;
+    const req=await h.api.bridge(key);
+    h.events[0].notes=req.notes;
+    await h.api.bridge(req.verify);
+    h.files.set('/cache/ca-last-check.json',JSON.stringify({lastSync:Date.now()}));
+  };
+  const result=await h.step({op:'save',index:0,scope:'this',alarm:entry});
+  assert.equal(calls,1);assert.match(result.notice,/Alarm added/);
+  assert.equal(result.agenda.list[0].alarms[0].alarmName,'First');
+  assert(h.events[0].notes.startsWith('Ordinary notes'));
+  assert.equal(result.nav.tab,'events');
 });

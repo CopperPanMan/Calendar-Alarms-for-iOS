@@ -1,6 +1,6 @@
 # Calendar Alarms
 
-The shortcut replaces **Calendar Alarms Actions**. The [builder](../tools/build_calendar_alarms.py) and its [background actions](../tools/background-actions.json) are the authoritative native source. Scriptable handles the menu and edits the alarm data in memory. Only the native **Edit Event** action writes Notes.
+The shortcut replaces **Calendar Alarms Actions**. The [builder](../tools/build_calendar_alarms.py) and its [background actions](../tools/background-actions.json) are the authoritative native source. Scriptable handles the menu and edits the alarm data in memory. Reviewed alarm edits use the native Shortcuts **Edit Event** action to write Notes. Event creation and event details use the native calendar cards in Scriptable.
 
 ## Build on a Mac
 
@@ -23,7 +23,11 @@ Keep dictionary outputs bound to **Get Dictionary from Input** and preserve the 
 
 1. If Shortcut Input has no value, run **Calendar Alarms Installer.js** inline.
 2. Get Dictionary from the report. If `menuStatus` is `stop`, show the errors and stop.
-3. Open `scriptable:///run/Calendar%20Alarms%20Menu`, then stop. The menu opens **CA Wake Times** without input for the native picker. Manual sync and Settings saves use the verification path below.
+3. Open `scriptable:///run/Calendar%20Alarms%20Menu`, then stop. The rest of this screen runs in the foreground Scriptable menu.
+4. The menu reads events once for the selected date window with extra days for offsets. **Alarms** sorts by fire time and **Events** by event start. An alarm row keeps the original Notes index for review. The date controls, tabs, search and expansion update the same WebView.
+5. **New Event** presents a timed, unsaved calendar draft with `presentEdit()`. If that fails, offer an explicit blank `CalendarEvent.presentCreate()` card. Recheck the returned occurrence and open **Add Alarm**. Closing the alarm form leaves the event in place.
+6. An event title rechecks the current occurrence and presents its native editor. Verify the returned details and refresh the calendar. Request sync for changed alarm-bearing or Sleep events. Do not automatically retry a write.
+7. **Change Wake Time** checks the same Sleep window used by **CA Wake Times** and runs it without input for the native picker. Manual **Sync** and Settings saves use the verification path below.
 
 ### 2. Save a reviewed edit
 

@@ -5,7 +5,7 @@
 ## No alarm appears in Clock
 
 1. Confirm the event has synced to Apple Calendar on your iPhone and contains one alarm configuration block. Check its alarm is **ON** and its start/end reference and offset are correct.
-2. Tap **Calendar Alarms → Sync Alarms** with the phone unlocked. Check **Troubleshooting** for the last successful schedule check. You can also run **Calendar Alarm Engine** directly.
+2. Tap **Calendar Alarms → Sync** with the phone unlocked. Check **Settings → Troubleshooting** for the last successful schedule check. You can also run **Calendar Alarm Engine** directly.
 3. Check **Settings** for exclusions and whether the alarm falls inside **Sleep**.
 
 The Engine normally schedules alarms within the next 24 hours; an alarm months away will not appear in Clock yet. Closing Calendar syncs edits, and the Time of Day automation supplies a daily sync. Edits from another device or calendar app may need time to reach Apple Calendar, followed by a manual Engine run.
@@ -69,7 +69,7 @@ Use the current [CA Wake Times readout](../Shortcut%20Actions/CA%20Wake%20Times.
 1. Back up customized scripts and shortcuts. Keep your data, settings and tones in **iCloud Drive → Shortcuts → OpenHabits → Calendar Alarms**.
 2. Install [Calendar Alarms](../Shortcut%20Actions/Calendar%20Alarms.md). The published iCloud links for **Calendar Alarms Actions** still point to the earlier version. Keep the old shortcut during testing.
 3. In **iCloud Drive → Scriptable**, install the matching [Calendar Alarm Engine.js](../Calendar%20Alarm%20Engine.js), [Calendar Alarm QR Scanner.js](../Calendar%20Alarm%20QR%20Scanner.js), [Calendar Alarms Runtime.js](../Calendar%20Alarms%20Runtime.js) and [Calendar Alarms Menu.js](../Calendar%20Alarms%20Menu.js). Use exact filenames. The public installer only adds missing files.
-4. Keep existing Engine, Scanner, CA Wake Times and CA qrClockCloser shortcut names and automation targets. Open **Calendar Alarms → Sync Alarms** between alarms. Check Clock, a disposable recurring event, the wake picker and a QR alarm.
+4. Keep existing Engine, Scanner, CA Wake Times and CA qrClockCloser shortcut names and automation targets. Open **Calendar Alarms → Sync** between alarms. Check Clock, a disposable recurring event, the wake picker and a QR alarm.
 5. Existing alarm notes can keep **Calendar Alarms Actions**. The updated Engine and Scanner route both names to **Calendar Alarms** when the menu script is installed. Update direct calls from your other shortcuts before retiring the previous shortcut. For temporary unlocks, update OpenHabits too.
 
 If you need to go back, restore the saved scripts and previous shortcut together. Leave your alarm data and custom tones in place.
