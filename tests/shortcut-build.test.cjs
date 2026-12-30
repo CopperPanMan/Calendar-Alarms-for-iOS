@@ -46,6 +46,7 @@ print(json.dumps(a))
  const raw=JSON.stringify(a);
  for(const term of ['ca-edit-','Calendar%20Alarms%20Menu','Selected Day','Edit expected','Edit endISO','Verify','fetch_new_cache','create_alarms'])
    assert.ok(raw.toLowerCase().includes(term.toLowerCase()),term);
+ assert(actions('getvalueforkey').some(x=>x.WFDictionaryKey==='menuURL' && x.CustomOutputName==='Open Menu'));
  const calls=actions('runworkflow');
  assert.equal(calls[0].WFInput.Value.OutputName,'No Input');
  assert.equal(calls[1].WFInput.Value.OutputName,'Empty Sync Input');

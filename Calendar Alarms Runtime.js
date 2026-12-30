@@ -406,7 +406,7 @@ async function qrState(session) {
     && !(Number(qrUXState().silenceUntil) > Date.now()) && !playbackBusy(), alarm: alarms[0]};
 }
 function qrSoundRelativePath(name) {
-  let relative = String(name || 'ringtone.mp3').replace(/\\/g, '/');
+  let relative = String(name || '').trim().replace(/\\/g, '/') || 'marimba.mp3';
   relative = relative.replace(/^\/+/, '');
   for (const prefix of ['Shortcuts/OpenHabits/Calendar Alarms/Alarm Tones/',
     'OpenHabits/Calendar Alarms/Alarm Tones/', 'Alarm Tones/']) {

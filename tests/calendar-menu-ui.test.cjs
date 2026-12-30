@@ -344,3 +344,10 @@ test('calendar colors and QR properties survive changing tabs without replacing 
   }
   ui.tap('First');assert.equal(ui.env.result.index,3);assert.equal(ui.env.result.op,'alarm');
 });
+
+test('an unavailable bundled sound reports a retry without blocking the agenda',()=>{
+  const ui=render({page:'home',nav:{day,tab:'alarms',query:'',open:{}},status:{},
+    agenda:{list:[item],first:'2026-12-28',limit:'2027-01-13'},missingTones:'spring forest.mp3'},yesterday);
+  assert.match(text(ui).join(' '),/spring forest.mp3.*online to retry/);
+  assert(text(ui).includes('First'));
+});

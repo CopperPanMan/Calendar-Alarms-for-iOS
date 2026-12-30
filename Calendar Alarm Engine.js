@@ -960,7 +960,7 @@ function normalizeCalendarAlarmObject(rawObj) {
   if (rawObj.qrEnabled === true && !qrCodeID) return { ok: false, err: `${errPrefix}qrCodeID is required when qrEnabled is true` };
   if (qrCodeID.includes(" ")) return { ok: false, err: `${errPrefix}qrCodeID must not contain spaces` };
 
-  const qrSoundPath = typeof rawObj.qrSoundPath === "string" ? rawObj.qrSoundPath : "ringtone.mp3";
+  const qrSoundPath = typeof rawObj.qrSoundPath === "string" && rawObj.qrSoundPath.trim() ? rawObj.qrSoundPath : "marimba.mp3";
   const qrVol = intInRange(rawObj.qrVol, 40, 1, 100);
 
   const qrShortcutsOnScan = normalizeShortcutActionList(rawObj.qrShortcutsOnScan ?? rawObj.qrShortcutOnScan);
@@ -1131,7 +1131,7 @@ function ensureRegistryEntryShape(entry) {
   if (!Number.isFinite(Number(entry.offsetMin))) entry.offsetMin = 0;
 
   if (typeof entry.qrCodeID !== "string") entry.qrCodeID = "";
-  if (typeof entry.qrSoundPath !== "string") entry.qrSoundPath = "ringtone.mp3";
+  if (typeof entry.qrSoundPath !== "string" || !entry.qrSoundPath.trim()) entry.qrSoundPath = "marimba.mp3";
   if ('qrSoundLen' in entry) registryMigrationNeeded = true;
   delete entry.qrSoundLen;
   if (!Number.isFinite(Number(entry.qrVol))) entry.qrVol = 40;
@@ -2764,7 +2764,7 @@ function runVerifier(input, registryAfter, schedule) {
 }
 
 function nativeSoundRelativePath(name) {
-  let relative = String(name || 'ringtone.mp3').replace(/\\/g, '/').replace(/^\/+/, '');
+  let relative = String(name || 'marimba.mp3').replace(/\\/g, '/').replace(/^\/+/, '');
   for (const prefix of ['Shortcuts/OpenHabits/Calendar Alarms/Alarm Tones/',
     'OpenHabits/Calendar Alarms/Alarm Tones/', 'Alarm Tones/']) {
     if (relative.startsWith(prefix)) { relative = relative.slice(prefix.length); break; }

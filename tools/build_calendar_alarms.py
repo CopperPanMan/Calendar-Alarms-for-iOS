@@ -138,7 +138,7 @@ def build(installer=None):
             errors = value(report, "errors")
             add("showresult", Text=inline(errors, "String", "Check Calendar Alarms setup\n"))
             add("exit")
-        url = text("Open Menu", "scriptable:///run/Calendar%20Alarms%20Menu")
+        url = add("getvalueforkey", "Open Menu", WFInput=attachment(report), WFDictionaryKey="menuURL")
         add("openurl", WFInput=inline(url))
         add("exit")
 

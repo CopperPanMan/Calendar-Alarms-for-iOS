@@ -1098,6 +1098,7 @@ function draw(data){
     const syncBtn=icon(button(bar,null,()=>browse('sync',{},'Syncing alarms…')),'sync','Sync Alarms');
     el('span',syncBtn,(stamp.issue?'Try again':'Sync'));
     if(data.error || stamp.issue)el('div',page,data.error||stamp.issue,'note warn');
+    if(data.missingTones)el('div',page,'Missing alarm tones: '+data.missingTones+'. Reopen Calendar Alarms online to retry. Choose an installed tone before relying on a QR alarm.','note warn');
     if(notice && (data.error||stamp.issue))el('div',page,notice,'note');
     if(stamp.stale && stamp.last && !stamp.issue)tip('Sync to check the current Clock schedule.');
     if(data.fallback)button(page,'Open a blank event card',()=>browse('blank'),'secondary');
@@ -1483,7 +1484,7 @@ function draw(data){
       };
       row(qr,'Show QR Code','Share, print or save',()=>qrPreview(a.qrCodeID,keepPosition(refresh)));
       row(qr,'Scan Existing Code','Import an ID without running it',()=>ask({tool:'scan'},keepPosition(r=>{a.qrCodeID=r.id;refresh();})));
-      const defaultTone=a.qrSoundPath||'ringtone.mp3';
+      const defaultTone=String(a.qrSoundPath||'').trim()||'marimba.mp3';
       const options=[...new Set([defaultTone,...(data.tones||[])])];
       field(qr,'Alarm tone',defaultTone,x=>a.qrSoundPath=x,options);
       num(qr,'Volume (%)','qrVol',40);
@@ -1614,7 +1615,7 @@ function draw(data){
       'Task looping':tasks?(a.taskIDs||[]).map(metricName).join(', ')||'Choose metrics':'Off'
     };
     if(qr){
-      outcome['QR tone']=(a.qrSoundPath||'ringtone.mp3')+' · '+(a.qrVol??40)+'%';
+      outcome['QR tone']=(String(a.qrSoundPath||'').trim()||'marimba.mp3')+' · '+(a.qrVol??40)+'%';
       outcome['After scanning']=describe(actionList(a,'qrShortcutsOnScan','qrShortcutOnScan'));
     }
     if(tasks)outcome['Task checks']=(checkFirst(a)?'At first alarm':'After first alarm')+' · Every '+(a.taskLoopMin??30)+' min';
@@ -1939,6 +1940,7 @@ async function present(){
   const client='const RECEIVER='+JSON.stringify(RECEIVER)+',LEGACY='+JSON.stringify(LEGACY)+';'+validateAlarm.toString()+'\n';
   for(;;){
     const data=await next(msg);
+    if(data.page==='home')data.missingTones=String(args.queryParameters?.missingTones || '').slice(0,200);
     try {
       const js=data.resume
         ? 'window.caPost=completion;window.caResume(JSON.parse('+JSON.stringify(JSON.stringify(data.resume))+'));'

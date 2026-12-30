@@ -88,6 +88,8 @@ errors: [],
 
 // Alarm-tone-specific output.
 soundsInstalled: [],
+soundsMissing: [],
+warnings: [],
 soundsAlreadyPresent: [],
 };
 
@@ -178,7 +180,7 @@ const relativePath =
 const url = rawGitHubURL(relativePath);
 
 const req = new Request(url);
-req.timeoutInterval = 30;
+req.timeoutInterval = 4;
 
 // MP3 files are binary, so download raw Data.
 const data = await req.load();
@@ -358,62 +360,42 @@ alarmTonesDir = null;
 }
 
 // ---------------------------------------------------------
-// Install alarm tones
-// ---------------------------------------------------------
-
-if (soundFM && alarmTonesDir) {
-for (const fileName of SOUND_FILES) {
-const destination = soundFM.joinPath(
-alarmTonesDir,
-fileName
-);
-
-try {
-  // Never overwrite an existing alarm tone.
-  if (soundFM.fileExists(destination)) {
-    result.soundsAlreadyPresent.push(fileName);
-    continue;
-  }
-
-  const data = await downloadSound(fileName);
-
-  // Check again immediately before writing.
-  if (soundFM.fileExists(destination)) {
-    result.soundsAlreadyPresent.push(fileName);
-    continue;
-  }
-
-  soundFM.write(destination, data);
-
-  // Verify creation succeeded.
-  if (!soundFM.fileExists(destination)) {
-    throw new Error(
-      `File write did not create ${fileName}`
-    );
-  }
-
-  result.soundsInstalled.push(fileName);
-
-} catch (e) {
-  result.ok = false;
-
-  result.errors.push(
-    `${fileName}: ${String(e)}`
-  );
-}
-
-}
-}
-
-// ---------------------------------------------------------
-// Return to Shortcuts
-// ---------------------------------------------------------
-
+// The menu and scheduler must be usable even if GitHub is unavailable.
+// Keep the bookmark and script transaction mandatory. Fetch missing tones
+// concurrently so an offline launch waits for only one timeout.
 if (result.ok) {
   try { await installScripts(scriptsRoot); }
   catch (error) { result.ok = false; result.errors.push(String(error)); }
 }
+
+async function installTone(fileName) {
+  try {
+    const destination = soundFM.joinPath(alarmTonesDir, fileName);
+    if (soundFM.fileExists(destination)) return "existing";
+    const data = await downloadSound(fileName);
+    if (soundFM.fileExists(destination)) return "existing";
+    soundFM.write(destination, data);
+    if (!soundFM.fileExists(destination)) throw Error("File was not saved.");
+    return "installed";
+  } catch (error) {
+    return {warning: fileName + ": " + String(error)};
+  }
+}
+
+if (result.ok) {
+  const outcomes = await Promise.all(SOUND_FILES.map(installTone));
+  outcomes.forEach((outcome, i) => {
+    const name = SOUND_FILES[i];
+    if (outcome === "existing") result.soundsAlreadyPresent.push(name);
+    else if (outcome === "installed") result.soundsInstalled.push(name);
+    else {
+      result.soundsMissing.push(name);
+      result.warnings.push(outcome.warning);
+    }
+  });
+}
 result.menuStatus = result.ok ? "ready" : "stop";
-Script.setShortcutOutput(
-JSON.stringify(result)
-);
+result.menuURL = "scriptable:///run/Calendar%20Alarms%20Menu";
+if (result.soundsMissing.length)
+  result.menuURL += "?missingTones=" + encodeURIComponent(result.soundsMissing.join(", "));
+Script.setShortcutOutput(JSON.stringify(result));

@@ -5,10 +5,14 @@ const fm={documentsDirectory:()=>'/scripts',bookmarkedPath:()=>'/Shortcuts',book
  joinPath:(a,b)=>a+'/'+b,fileExists:p=>disk.has(p),createDirectory:p=>disk.set(p,'DIR'),isDirectory:p=>disk.get(p)==='DIR',
  readString:p=>disk.get(p),remove:p=>disk.delete(p),
  writeString:(p,v)=>disk.set(p,v),write:(p,v)=>disk.set(p,v)};
-let fail=false;
+let fail=false, unavailable='';
 class Request {constructor(url){this.url=url;this.response={statusCode:200};}
  async loadString(){calls.push(this.url);if(fail&&this.url.includes('Runtime')){this.response.statusCode=404;return 'missing';}return '//'.padEnd(110,' ')+'\nScript.setShortcutOutput({});';}
- async load(){calls.push(this.url);return {length:10};}}
+ async load(){
+   calls.push(this.url);
+   if(unavailable && this.url.includes(unavailable))this.response.statusCode=503;
+   return {length:10};
+ }}
 async function run(code=source){let output;await vm.runInNewContext('(async()=>{'+code+'})()',{
  FileManager:{iCloud:()=>fm,local:()=>fm},Request,Script:{setShortcutOutput:r=>output=JSON.parse(r)}});return output;}
 (async()=>{
@@ -37,5 +41,20 @@ async function run(code=source){let output;await vm.runInNewContext('(async()=>{
  assert.equal(r.updated.length,4);assert.equal(r.installed.length,1);
  disk.set('/scripts/Calendar Alarm Engine.js','local customization');
  r=await upgrade();assert.equal(r.alreadyPresent.length,5);assert.equal(disk.get('/scripts/Calendar Alarm Engine.js'),'local customization');
+ // Simulate a first launch with no scripts and one unavailable optional download.
+ disk.clear();calls.length=0;unavailable='spring%20forest';
+ r=await upgrade();
+ assert.equal(r.menuStatus,'ready');assert.equal(r.ok,true);assert.equal(r.installed.length,4);
+ assert.equal(r.soundsInstalled.length,5);assert.deepEqual(r.soundsMissing,['spring forest.mp3']);
+ assert.equal(new URL(r.menuURL).searchParams.get('missingTones'),'spring forest.mp3');
+ assert.match(r.warnings[0],/503/);assert.deepEqual(r.errors,[]);
+ calls.length=0;unavailable='';
+ r=await upgrade();assert.equal(calls.length,1);assert.deepEqual(r.soundsInstalled,['spring forest.mp3']);
+ assert.equal(r.menuURL,'scriptable:///run/Calendar%20Alarms%20Menu');assert.equal(r.alreadyPresent.length,4);
+ disk.clear();unavailable='.mp3';
+ r=await upgrade();assert.equal(r.soundsMissing.length,6);assert.equal(r.menuStatus,'ready');
+ assert.equal(r.installed.length,4);
+ fm.bookmarkExists=()=>false;
+ r=await upgrade();assert.equal(r.menuStatus,'stop');assert.match(r.errors[0],/bookmark/);
  console.log('PASS: verified upgrade, rollback, backups, offline re-open and preserved tones.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
