@@ -23,7 +23,7 @@ Keep dictionary outputs bound to **Get Dictionary from Input** and preserve the 
 
 1. If Shortcut Input has no value, run **Calendar Alarms Installer.js** inline.
 2. Get Dictionary from the report. If `menuStatus` is `stop`, show the errors and stop.
-3. Open `scriptable:///run/Calendar%20Alarms%20Menu`, then stop. The menu runs **Calendar Alarm Engine** for sync and **CA Wake Times** for the native picker. Both receive no input. Settings saves use the same sync path.
+3. Open `scriptable:///run/Calendar%20Alarms%20Menu`, then stop. The menu opens **CA Wake Times** without input for the native picker. Manual sync and Settings saves use the verification path below.
 
 ### 2. Save a reviewed edit
 
@@ -42,7 +42,16 @@ For each of the two lookups, repeat these actions with each native Calendar Even
 - Get Notes. Prefix it with `notes|` and compare with the matching string in the approved draft.
 - If already matched, stop with an ambiguity message. Otherwise set SelectedEvent to **Repeat Item** and Lookup to `matched`. Finish checking the remaining candidates before editing.
 
-### 3. Background calls
+When the Calendar read-back succeeds, the menu script stores the result under the current edit ID before returning. The foreground menu consumes the matching result once, including series warnings. Missing text alone does not trigger another write.
+
+### 3. Confirm a manual sync
+
+1. Match the entire original Shortcut Input against the manual sync token pattern in the builder. If the match has no value, skip this branch.
+2. Create **Text** with **Calendar Alarm Engine**, then **Nothing**. Run the shortcut by that name with the explicit Nothing result. This applies the regular schedule.
+3. Put the matched sync token into **Text**. Run **Calendar Alarm Engine** by the same name with that text. The second run uses the native Clock snapshot to verify planned additions and deletions. It returns before scheduling, cleanup and playback.
+4. Stop and output **checked**. The menu shows counts only for a fresh matching verification. The extra Clock read applies to manual sync and Settings saves only.
+
+### 4. Background calls
 
 Get `alarmsToAdd` and `action` from the original input. For `create_alarms`, repeat with each requested addition, get its time and name, create a non-repeating Clock alarm with snooze off, then stop after the loop. This supports replacement task checks after a scan. The Engine verifies the new Clock slot before retiring the old one.
 

@@ -40,7 +40,7 @@ For example, reference **start** with an offset of `-15` to ring fifteen minutes
 
 Open [**Calendar Alarms → Manage Alarms**](Guides/Calendar%20Alarms%20Menu.md).
 
-- Choose **All events** to find a date and event, then **Add Alarm**.
+- Choose a date with the picker or arrows, or tap **Today** or **Upcoming**. Choose **All events** to find the event, then tap **Add Alarm**.
 - Choose **With alarms** to edit an existing alarm. Turn off **Enabled** to keep its settings for later, or use **Remove Alarm**.
 - Tap **Review Changes**. Choose **This Event Only** or **This and Future Events** when available. The latter applies the complete updated Notes field to those occurrences. Review any exceptions first.
 

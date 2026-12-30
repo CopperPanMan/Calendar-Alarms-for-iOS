@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const {source, Harness, root} = require('./helpers/calendar-engine-harness.cjs');
+const {source, Harness, root, registryPath} = require('./helpers/calendar-engine-harness.cjs');
 const code = source('Calendar Alarms Menu.js').replace(/await launch\(\);\s*$/,'');
 const start = new Date(2026,11,30,17,0);
 const calendar = {identifier:'personal',title:'Home',allowsContentModifications:true};
@@ -51,7 +51,7 @@ test('all events includes a blank event, skips exclusions and preserves unrelate
   const {api,add,files}=env();
   add(0,'');add(0).calendar.title='Ignored';
   files.set(root+'settings.json',JSON.stringify({disabledCalendars:['Ignored'],unknown:123}));
-  const result=await api.eventsFor({day:'2026-12-30'});
+  const result=await api.eventsFor({day:'2026-12-30',all:true});
   assert.equal(result.list.length,1);
   assert.equal(result.list[0].alarms.length,0);
   assert.equal(result.list[0].notes,undefined);
@@ -78,7 +78,9 @@ for(const scope of ['this','future'])test(scope+' validates a one-use edit ticke
   const complete=await api.bridge(job.verify);
   assert.equal(complete.ok,'saved');assert.equal(complete.warning,'');
   assert.notEqual(earlier.notes,job.notes);
+  assert.equal(api.editResult(key,undefined),'saved');
   assert.equal(files.size,0);
+  assert.match(api.editResult(key,undefined),/confirm/);
   await assert.rejects(api.bridge(key),/No matching/);
 });
 test('never authorize stale, ambiguous, expired or unconfirmed edits',async()=>{
@@ -106,7 +108,9 @@ test('future edits guard observed exceptions and detect the wrong scope',async()
   moved.startDate=new Date(+moved.startDate-1800000);
   const job=await api.bridge(await stage());
   e.notes=job.notes;
-  assert.match((await api.bridge(job.verify)).warning,/next date/);
+  const warning=(await api.bridge(job.verify)).warning;
+  assert.match(warning,/next occurrence/);
+  assert.equal(api.editResult(job.verify.slice(7),''),warning);
 });
 test('current and cached legacy receivers normalize at trigger and scan dispatch',async()=>{
   const action={name:'Calendar Alarms Actions',input:[JSON.stringify({action:'cue',operation:'haptic'})]};
@@ -171,4 +175,90 @@ test('an older three-script installation routes new event names to its existing 
   const scan=await h.scan('desk');
   assert.equal(scan.shortcutsToRunDetailed[0].name,'Calendar Alarms Actions');
   assert.deepEqual(scan.shortcutsToRunDetailed[0].input,action.input);
+});
+
+test('a blank callback and a missing return URL both use a verified local result, with no second write',async()=>{
+  for(const fail of [false,true]){
+    const {api,add,files}=env(), selected=add(),later=add(1);
+    let calls=0;
+    api.call=async (_,key)=>{
+      calls++;
+      const req=await api.bridge(key);
+      selected.notes=later.notes=req.notes;
+      await api.bridge(req.verify);
+      files.set('/cache/ca-last-check.json',JSON.stringify({lastSync:Date.now()}));
+      if(fail)throw Error('URL canceled');
+    };
+    const summary=await api.performEdit(api.stamp(selected),{index:0,scope:'future',alarm:null});
+    assert.equal(calls,1);
+    assert.equal(summary.notice,'Alarm removed from this and future events.');
+    assert.equal(selected.notes,'');
+    assert.equal(summary.error!==undefined,fail);
+    assert.equal(files.has('/cache/ca-edit-result.json'),false);
+  }
+});
+test('unrelated and stale edit confirmations cannot report a successful save',async()=>{
+  const {api,files}=env();
+  api.recordEdit('old',{ok:'saved',warning:''});
+  assert.match(api.editResult('new',null),/confirm/);
+  files.set('/cache/ca-edit-result.json',JSON.stringify({key:'new',at:1,ok:'saved'}));
+  assert.match(api.editResult('new',''),/confirm/);
+});
+test('manual sync reports verified additions, removals and no change, with a read-only Clock pass',async()=>{
+  const h=new Harness([{alarmName:'Read',offsetMin:15}]);
+  const {api}=env();
+  const key='ca-sync-'+ 'a'.repeat(36);
+  const check=async(label)=>{
+    h.disk.set('/local/ca-manual-sync.json',JSON.stringify({key,started:h.now}));
+    await h.engine();
+    const before=h.disk.get(registryPath);
+    const state=await h.engine(key);
+    assert.equal(before,h.disk.get(registryPath));
+    assert.deepEqual(state.alarmsToAdd,[]);
+    assert.deepEqual(state.alarmsToDelete,[]);
+    assert.equal(state.completionOnly,true);
+    api.localJSON=name=>JSON.parse(h.disk.get('/local/'+name)||'null');
+    assert.equal(api.syncMessage(key,h.now),label);
+    assert.throws(()=>api.syncMessage(key+'stale',h.now),/confirm/);
+  };
+  await check('Sync complete · 1 alarm added');
+  await check('Already up to date');
+  h.definitions[0].offsetMin=20;
+  await check('Sync complete · 1 added, 1 removed');
+  h.definitions=[];
+  await check('Sync complete · 1 alarm removed');
+});
+test('manual sync rejects unperformed, disabled, duplicate and expired Clock results',async()=>{
+  const h=new Harness([{alarmName:'Read',offsetMin:15}]), key='ca-sync-'+ 'b'.repeat(36);
+  h.disk.set('/local/ca-manual-sync.json',JSON.stringify({key,started:h.now}));
+  const plan=await h.engine('',false);
+  const receipt=()=>JSON.parse(h.disk.get('/local/ca-confirmed-sync.json'));
+  await h.engine(key);
+  assert.equal(receipt().verified,false);
+  h.apply(plan);h.clock[0].isEnabled=false;await h.engine(key);assert.equal(receipt().verified,false);
+  h.clock[0].isEnabled=true;h.apply(plan);await h.engine(key);assert.equal(receipt().verified,false);
+  h.disk.delete('/local/ca-confirmed-sync.json');
+  h.at(3);await h.engine(key);assert.equal(h.disk.has('/local/ca-confirmed-sync.json'),false);
+});
+test('home shows the next audible alarm and end of Sleep using the existing fetch, with no Notes in the summary',async()=>{
+  const h=new Harness([]);
+  const ctx=h.context.bind(h); let reads=0;
+  h.context=(...a)=>{
+    const c=ctx(...a);
+    c.CalendarEvent.between=async()=>{reads++;return [
+      {title:'Sleep',calendar,startDate:new Date(h.start-60000),endDate:new Date(h.start+45*60000),notes:''},
+      {title:'Training',calendar,startDate:new Date(h.start+600000),endDate:new Date(h.start+3600000),
+        notes:'Private '+JSON.stringify([{alarmName:'Exit',offsetMin:-1,silenceAlarm:true},{alarmName:'Lift',offsetMin:2}])}
+    ]};
+    return c;
+  };
+  await h.install();
+  const saved=h.disk.get('/local/ca-last-check.json');
+  const {home}=JSON.parse(saved);
+  assert.equal(reads,1);
+  assert.equal(home.upcoming.length,1);
+  assert.equal(home.upcoming[0].name,'Lift');
+  assert.equal(home.upcoming[0].at,h.start+12*60000);
+  assert.equal(home.wake,h.start+45*60000);
+  assert.ok(!saved.includes('Private'));
 });

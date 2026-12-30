@@ -34,7 +34,7 @@ test('foreground includes shortcuts for sync and wake and never sends two reques
   for(const [button,op] of [['Sync Alarms','sync'],['Change Wake Time','wake'],['Manage Alarms','events'],['Settings','settings']]){
     const ui=render({page:'home'});ui.tap(button);ui.tap('Sync Alarms');assert.equal(ui.env.result.op,op);
   }
-  const ui=render({page:'home'});ui.tap('Troubleshooting');ui.tap('‹  Calendar Alarms');assert.equal(ui.env.result.op,'home');
+  const ui=render({page:'home'});ui.tap('Troubleshooting');ui.tap('‹ Back');assert.equal(ui.env.result.op,'home');
 });
 const entry={alarmName:'First',reference:'end',offsetMin:'-5m',unknown:{x:true}};
 const event={start:'2026-12-30T12:11:00Z',end:'2026-12-30T12:41:00Z',calendar:'Local',title:'<b>Example</b>',alarms:[entry]};
@@ -68,4 +68,25 @@ test('an exception removes the future scope and deletion requires confirmation',
   assert.equal(ui.env.result,undefined);
   assert.ok(!ui.dom.page.all().some(x=>x.textContent==='This and Future Events'));
   ui.tap('This Event Only');assert.equal(ui.env.result.alarm,null);
+});
+
+test('home summary opens next alarm and wake picker, and onboarding routes to existing calendar events',()=>{
+  const status={last:Date.now(),wake:Date.now()+3600000,configured:true,upcoming:[{name:'Lift',at:Date.now()+60000}]};
+  const home=render({status});home.tap('Next alarm');
+  assert.deepEqual(home.env.result,{op:'upcoming',index:0});
+  const wake=render({status});wake.tap('Next wake-up');assert.equal(wake.env.result.op,'wake');
+  const blank=render({status:{last:Date.now(),configured:false}});
+  blank.tap('Choose a Calendar Event');
+  assert.equal(blank.env.result.op,'events');assert.equal(blank.env.result.all,true);
+});
+test('date selection and alarm filters are independent, and search text stays in place',()=>{
+  const events={page:'events',today:'2026-12-30',day:'2026-12-31',query:'Lift',all:false,list:[]};
+  for(const [tap,day,all] of [['‹','2026-12-30',false],['›','2027-01-01',false],['Upcoming','',false],['Today','2026-12-30',false],['All events','2026-12-31',true]]){
+    const ui=render(events);ui.tap(tap);
+    assert.deepEqual(ui.env.result,{op:'events',query:'Lift',day,all});
+  }
+  const ui=render({...events,all:true});
+  const d=ui.dom.page.all().find(e=>e.type==='date');
+  d.value='2027-01-03';d.onchange();
+  assert.deepEqual(ui.env.result,{op:'events',query:'Lift',day:d.value,all:true});
 });

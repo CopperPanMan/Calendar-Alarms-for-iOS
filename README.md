@@ -12,13 +12,17 @@ Calendar Alarms is free, open source, and combines capabilities that are spread 
 
 ## How Does This Work?
 
-1. Open **Calendar Alarms → Manage Alarms** on your iPhone. Choose an event, or use **All events** to find one by date.
+Plan your schedule in **Calendar**. Decide when it should get your attention in **Calendar Alarms**.
+
+1. Choose an existing event or make one in Apple Calendar. Open **Calendar Alarms → Manage Alarms → All events**. Choose the date and tap the event.
 2. Tap **Add Alarm** or choose an existing alarm. Set when it should ring relative to the event’s start or end.
 3. Review the change. For a recurring event you can apply it once or to this and future events when available.
 
 Alarms live in your event’s Notes. Calendar Alarms saves the change and runs a sync. Closing Calendar and the daily automation also sync your schedule. For a manual check, open **Calendar Alarms → Sync Alarms**. The menu shows the last successful schedule check without sending routine notifications.
 
-See the [iPhone menu guide](Guides/Calendar%20Alarms%20Menu.md) for wake times, settings and editing. The [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) remains available for desktop setup and printing QR codes.
+The [iPhone menu](Guides/Calendar%20Alarms%20Menu.md) shows the next scheduled alarm and the end of your next Sleep event. Tap either to change it. Keep **CA Wake Times** on your Home Screen for the quick picker.
+
+**Planning a whole week?** Use the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) beside your desktop calendar for multiple alarms, task checks and printable QR codes. Copy each event’s configuration into its Notes. The same alarms open on your iPhone. Everyday setup and editing can happen entirely on your phone.
 
 > **Preview** — The menu is available in the [new shortcut build](Shortcut%20Actions/Calendar%20Alarms.md). The published iCloud links still include the previous **Calendar Alarms Actions** shortcut. With that version, use the web editor and paste the configuration into Notes.
 
@@ -28,7 +32,7 @@ Install all five Apple Shortcuts together, set up their automations, and add the
 
 You don't need to understand or write any code. Once installed, the system is your copy: you can inspect it, modify it, build on it, or ignore the technical parts entirely.
 
-The setup guide includes a demo for checking the installation and granting permissions before you rely on an alarm.
+Try [one alarm on your iPhone](Setup%20Guide.md#2-try-your-first-alarm-on-iphone), then move its event and watch the alarm follow it in Clock.
 
 ## Feature Highlights
 
@@ -70,7 +74,7 @@ You can then paste any individual event’s alarms back into the Editor to adjus
 
 ## Ready to Install?
 
-The guide walks through each installation step, followed by an optional 10–15 minute tutorial and test event so you can learn the basic workflow and verify that everything is working correctly before relying on it.
+Start on your iPhone with one event, move it and check Clock. The guide also covers desktop planning and an optional demo for advanced features.
 
 ### [**→ Setup Guide**](Setup%20Guide.md)
 

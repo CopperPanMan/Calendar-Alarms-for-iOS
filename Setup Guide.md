@@ -1,8 +1,8 @@
 # Calendar Alarms Setup Guide
 
-## Quick Links
+Plan your events in **Calendar**. Choose their alarms in **Calendar Alarms**. Start with one alarm on your phone, then try the web editor when a bigger screen would help.
 
-- [Calendar Alarm Editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) — create and edit alarms with a simple interface
+[Install](#1-one-time-setup) · [First alarm](#2-try-your-first-alarm-on-iphone) · [Desktop planning](#3-plan-on-a-larger-screen-optional) · [More features](#4-choose-what-to-try-next)
 
 ## 1) One-Time Setup
 
@@ -119,7 +119,35 @@ If you have the previous iCloud version, run **Calendar Alarms Actions**, choose
 
 ---
 
-## 2) Test It Out (10 Minutes)
+## 2) Try your first alarm on iPhone
+
+1. In **Apple Calendar**, create a private, timed event named **Test Event** starting about ten minutes from now. Choose a calendar you have enabled. Keep it separate from a real appointment. If you are testing near midnight, check the date.
+2. Open **Calendar Alarms → Manage Alarms → All events**. Select the date and tap **Test Event**. You can also use **Choose a Calendar Event** on the welcome card.
+3. Tap **Add Alarm**. Leave the time at the event’s start. Tap **Review Changes → This Event Only**. Allow Calendar access in Shortcuts and Scriptable when prompted.
+4. Open **Clock → Alarms**. Look for **Test Event** at the time you chose. If it is missing, tap **Sync Alarms** and check [Troubleshooting](Guides/Troubleshooting%20and%20Maintenance.md#no-alarm-appears-in-clock).
+5. In Calendar, move the event ten minutes later and close Calendar. Once the automation finishes, check Clock. The same alarm should have moved and the original time should be gone.
+6. To clean up, delete just your disposable Test Event in Calendar and close the app. Check Clock again. You can also keep the event and use **Remove Alarm** in Calendar Alarms.
+
+If you have the previous iCloud shortcut, use the web editor below to add the alarm in step 3. Close Calendar to sync.
+
+## 3) Plan on a larger screen (optional)
+
+1. Open the [Calendar Alarm Editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) beside your calendar. Apple Calendar on Mac or a web calendar that syncs to Apple Calendar on your phone can both work.
+2. For a new setup, add all alarms for **one event** together. For an existing one, load its Notes into the editor first. Adjust offsets, QR dismissal, reminders and actions. Print any QR codes you need.
+3. Choose **Copy Output**. Replace just that event’s old alarm block, keeping ordinary notes outside it. Repeat for any other events. Use Calendar’s recurrence options when saving a recurring event.
+4. Wait until the updated notes appear in Apple Calendar on your iPhone. Tap **Sync Alarms** once. You can now adjust individual alarms from **Manage Alarms** without going back to the web editor.
+
+## 4) Choose what to try next
+
+- [Wake times](Feature%20Reference.md#wake-times) — attach bedtime and wake alarms to a repeating Sleep event, then move them together.
+- [QR alarms](Guides/QR%20Alarms.md) — try a code you can reach before placing it in another room.
+- [Actions](Guides/Actions.md) — show a message or start a timer.
+- [Rescheduling](Guides/Rescheduling.md) — postpone an alarm while driving or in a meeting.
+- [OpenHabits Metrics](Guides/OpenHabits%20Integration.md) — repeat a reminder until you log the task.
+
+Test each feature with your phone unlocked and approve the relevant permissions before relying on it.
+
+## Optional advanced demo and permissions check
 
 Run the demo to see Calendar Alarms in action and finish granting permissions. You’ll try a regular alarm, an alarm that automatically runs actions, and a QR alarm that you dismiss by scanning a code.
 
@@ -149,13 +177,7 @@ The specific failures below are caused by bugs and limitations in Apple’s Shor
 5. Let the alarms run and approve any additional permission requests. Follow the explanations on the demo page, and scan its QR code to finish the QR alarm if you included it.
 6. **Run the demo a second time:** move the event’s start time to two minutes from now, return to your Home Screen, and let the alarms run again. With the initial permissions granted, this run should be smoother and more representative of normal use.
 
-For your own events, open [**Calendar Alarms → Manage Alarms**](Guides/Calendar%20Alarms%20Menu.md). You can also use the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) and paste its output into Notes.
-
-### Creating Your Own Alarms
-
-- **One event = one configuration block.** All of an event’s alarms belong in the same block. To add another alarm, open the existing block in the Editor rather than pasting a second block into the event.
-- You can keep other notes in the event—just place them outside the configuration block.
-- You can use another calendar app or service, provided its events sync with Apple Calendar. See the automation setup above if you want syncing to run when you close a different calendar app. You can also tap **Sync Alarms** after the event has reached Apple Calendar.
+For your own events, use [Manage Alarms](Guides/Calendar%20Alarms%20Menu.md) or the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/). Keep one alarm block per event.
 
 > [!NOTE]
 > The demo covers permissions used by the features you tested. If you skipped the QR alarm, test one separately before relying on it. **OpenHabits reminders and task-based alarms** may also request additional permissions because they access files and send data off-device. Test those features once with your iPhone unlocked and approve every request before relying on them while it is locked.

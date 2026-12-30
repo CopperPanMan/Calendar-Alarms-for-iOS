@@ -210,9 +210,9 @@ async function bridge(raw){
       const later=(await CalendarEvent.between(d,new Date(+d+1000))).filter(e=>
         e.calendar.identifier===s.calendarID && +e.startDate===+d && e.title===s.title);
       if(later.length!==1 || String(later[0].notes||'')!==(scope==='future'?after:s.notes))
-        return {ok:'saved',warning:'Check the next date in Calendar. The selected event was saved, but the series could not be confirmed.'};
+        return recordEdit(key,{ok:'saved',warning:'Saved for this date. Check the next occurrence in Calendar before editing again.'});
     }
-    return {ok:'saved',warning:''};
+    return recordEdit(key,{ok:'saved',warning:''});
   }
   await target(s);
   const info=await seriesInfo(s);
@@ -224,8 +224,14 @@ async function bridge(raw){
     today:dateKey(new Date(s.start))===dateKey(new Date())?'yes':'no'};
 }
 function quietStatus(){
-  const r=localJSON('ca-last-check.json')||{};
-  return {last:r.lastSync||0,issue:r.issue||'',checked:r.checkedAt||0,add:r.add||0,remove:r.remove||0};
+  const r=localJSON('ca-last-check.json')||{}, check=localJSON('ca-confirmed-sync.json');
+  const stale=!r.lastSync || Date.now()-r.lastSync>86400000 || Date.now()<r.lastSync;
+  const home=stale?null:r.home;
+  const pending=r.request && !(check?.key===r.request && check.checked===r.lastSync && check.verified);
+  const issue=pending?'Couldn’t verify the requested changes in Clock. Check Clock and sync again.':r.issue||'';
+  return {last:pending?r.previousSync||0:r.lastSync||0,issue,checked:r.checkedAt||0,stale,
+    upcoming:(home?.upcoming||[]).filter(a=>a.at>Date.now()),wake:home?.wake>Date.now()?home.wake:null,
+    configured:home?.configured};
 }
 async function call(name, input){
   const url=new CallbackURL('shortcuts://x-callback-url/run-shortcut');
@@ -233,12 +239,54 @@ async function call(name, input){
   if(input!==undefined){url.addParameter('input','text');url.addParameter('text',input);}
   return (await url.open())?.result;
 }
+function syncMessage(key,started) {
+  const result=localJSON('ca-confirmed-sync.json');
+  if(!result || result.key!==key || result.checked<started || !result.verified)
+    throw Error('Couldn’t confirm the changes in Clock. Check Troubleshooting or sync again.');
+  const {add,remove}=result;
+  if(!add && !remove)return 'Already up to date';
+  const count=(n,verb)=>n+(n===1?' alarm ':' alarms ')+verb;
+  return 'Sync complete · '+(add&&remove?add+' added, '+remove+' removed':add?count(add,'added'):count(remove,'removed'));
+}
 async function sync(){
-  const began=Date.now();
-  await call('Calendar Alarm Engine');
-  const status=quietStatus();
-  return status.last>=began?'Calendar checked just now.':
-    'No new sync was confirmed. Check Troubleshooting or run Sync Alarms again.';
+  const key='ca-sync-'+UUID.string().toLowerCase(), started=Date.now();
+  const pending='ca-manual-sync.json';
+  cache().writeString(cachePath(pending),JSON.stringify({key,started}));
+  try {
+    await call(RECEIVER,key);
+    return syncMessage(key,started);
+  } finally {
+    if(localJSON(pending)?.key===key)cache().remove(cachePath(pending));
+  }
+}
+function recordEdit(key,result){
+  // A successful Shortcuts callback can arrive with no text. Persist only
+  // the result of the actual read-back, with no original or replacement notes.
+  try {cache().writeString(cachePath('ca-edit-result.json'),JSON.stringify({key,at:Date.now(),...result}));} catch (_) {}
+  return result;
+}
+function editResult(key,returned){
+  const name='ca-edit-result.json', result=localJSON(name);
+  if(result?.key===key){
+    cache().remove(cachePath(name));
+    const age=Date.now()-result.at;
+    if(age>=0 && age<=120000 && result.ok==='saved')return result.warning || 'saved';
+  }
+  return returned || 'Couldn’t confirm this edit. Check Calendar before trying again.';
+}
+async function performEdit(selected,msg){
+  const {index,alarm,scope}=msg;
+  const action=!alarm?'removed':index===readBlock(selected.notes).alarms.length?'added':'updated';
+  const started=Date.now(), token=await stage(selected,index,alarm,scope);
+  let returned, problem;
+  try {returned=await call(RECEIVER,token);} catch(e){problem=e;}
+  finally {if(localJSON(ticketFile)?.key===token)clearTicket();}
+  const result=editResult(token,returned);
+  if(result!=='saved')return {page:'home',error:result};
+  const scopeLabel=scope==='future'?'this and future events':'this event';
+  const notice='Alarm '+action+' '+(action==='removed'?'from ':action==='added'?'to ':'for ')+scopeLabel+'.';
+  if(problem || quietStatus().last<started)return {page:'home',notice,error:'Use Sync Alarms to update Clock.'};
+  return {page:'home',notice};
 }
 async function eventsFor(view){
   const d=view.day?new Date(view.day+'T12:00:00'):new Date();
@@ -253,7 +301,7 @@ async function eventsFor(view){
     const s=stamp(e);
     let alarms=[], issue='';
     try { alarms=readBlock(s.notes).alarms; } catch(error){issue=error.message;}
-    if(!view.day && !alarms.length && !issue) continue;
+    if(!view.all && !alarms.length && !issue) continue;
     if(!e.calendar.allowsContentModifications) issue='This calendar is read-only.';
     if(!s.title.trim()) issue='Name this event in Calendar first.';
     if(list.length>=400) break;
@@ -282,7 +330,10 @@ const pageHTML = `<!doctype html><html lang="en"><head><meta name="viewport" con
 @media(prefers-color-scheme:dark){:root{--bg:#0d1416;--paper:#192327;--ink:#f1f8f7;--sub:#adc0c0;--hair:#334343;--teal:#64ddc9;--pale:#1c413c;--red:#ff948e}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px -apple-system,BlinkMacSystemFont,sans-serif;line-height:1.35}
-main{max-width:650px;margin:0 auto;padding:calc(72px + env(safe-area-inset-top)) 16px calc(36px + env(safe-area-inset-bottom))}
+:root{--top:max(72px,calc(env(safe-area-inset-top,0px) + 12px))}
+html{scroll-padding-top:var(--top)}
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--top);background:var(--bg);z-index:10}
+main{max-width:650px;margin:0 auto;padding:var(--top) 16px calc(36px + env(safe-area-inset-bottom))}
 h1{font-size:30px;letter-spacing:-1px;line-height:1.1;margin:8px 0 6px;overflow-wrap:anywhere}
 h2{font-size:18px;letter-spacing:-.35px;margin:22px 3px 9px}small,p{font-size:14px;color:var(--sub);margin:5px 2px 10px;display:block;overflow-wrap:anywhere}
 section{background:var(--paper);margin:0 0 12px;border-radius:17px;overflow:hidden}
@@ -301,10 +352,19 @@ input:checked{background:#008577}input:checked:before{left:22px}
 label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;min-width:115px}.row select,.row input[type=number],.row input[type=date]{width:auto;max-width:56%}textarea{min-height:78px;resize:vertical}
 .note{border-radius:12px;padding:13px 14px;background:var(--pale);color:var(--teal);font-size:15px;white-space:pre-wrap;margin:12px 0}
 .warn{color:var(--red);background:var(--paper)}.stamp{color:var(--teal);font-size:14px;font-weight:550;margin:4px 2px 18px}
-.pills{background:var(--hair);border-radius:12px;padding:3px;display:flex;margin:15px 0 12px}
+.schedule strong{font-size:21px;letter-spacing:-.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.schedule small{max-width:100%;line-height:1.25}
+.date-nav,.quick{display:flex;align-items:center;justify-content:center;gap:8px}
+.date-nav{border-radius:15px;background:var(--paper);margin-top:14px;padding:4px}
+.date-nav label{position:relative;flex:1;text-align:center;line-height:44px}
+.date-nav input{position:absolute;inset:0;height:100%;width:100%;opacity:0}
+.date-nav button,.quick button{color:var(--teal);text-align:center;font-size:30px;min-width:48px}
+.quick button{font-size:15px;font-weight:550;padding:0 10px}
+.quick button[aria-pressed=true]{color:var(--ink);font-weight:700}
+.pills{background:var(--hair);border-radius:12px;padding:3px;display:flex;margin:0 0 12px}
 .pills button{flex:1;font-size:15px;text-align:center;font-weight:550;border-radius:10px;min-height:38px}
 .pills button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #0001}
-#msg:empty{display:none}#msg{position:sticky;top:74px;z-index:2;box-shadow:0 2px 15px #0002}
+#msg:empty{display:none}#msg{position:sticky;top:var(--top);z-index:2;box-shadow:0 2px 15px #0002}
 .row button{color:var(--teal);font-size:15px} [hidden]{display:none!important}.dim{color:var(--sub)}
 </style></head><body><main><div role="status" id="msg"></div><div id="page"></div></main></body></html>`;
 function draw(data){
@@ -344,7 +404,7 @@ function draw(data){
   page.inert=false;
   function head(title,back,fn,detail){
     reset();
-    if(back)button(page,'‹  '+back,fn,'back');
+    if(back)button(page,'‹ Back',fn,'back').setAttribute('aria-label','Back to '+back);
     el('h1',page,title);
     if(detail)tip(detail);
     if(data.error)toast(data.error,true);
@@ -372,28 +432,61 @@ function draw(data){
   const toggle=(box,l,v,set,redraw)=>field(box,l,v,set,'checkbox',redraw);
   const stamp=data.status||{};
   const last=stamp.last?'Last synced '+(new Date(stamp.last).toDateString()===new Date().toDateString()?'today':date(stamp.last))+' at '+clock(stamp.last):'No confirmed sync on this device yet';
-  const manage=(day='',query='')=>send({op:'events',day,query});
+  const manage=(day='',query='',all=false)=>send({op:'events',day,query,all});
+  const wake=()=>send({op:'wake'},'Opening CA Wake Times…');
+  const dayKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const today=()=>dayKey(new Date());
+  function relativeDay(ms){
+    const tomorrow=new Date();tomorrow.setDate(tomorrow.getDate()+1);
+    const key=dayKey(new Date(ms));
+    return key===today()?'Today':key===dayKey(tomorrow)?'Tomorrow':date(ms);
+  }
+  function intro(){
+    const box=section();
+    row(box,'Set up your first alarm','Choose an event from Apple Calendar. When you move it, its alarms move too.');
+    row(box,'Choose a Calendar Event','Select a date, then tap an event and Add Alarm.',()=>manage(today(),'',true),'＋');
+    row(box,'Open Calendar','Create or move events in Apple Calendar.',()=>send({op:'calendar'}),'↗');
+    row(box,'Explore the web editor','Plan several alarms or print QR codes on a larger screen.',()=>send({op:'editor'}),'↗');
+  }
   function home(){
     head('Calendar Alarms');
-    el('div',page,last,'stamp');
-    if(data.notice)el('div',page,data.notice,'note');
+    const status=el('div',page,data.notice?'✓  '+data.notice:last,'stamp');
+    status.setAttribute('role','status');
+    if(data.notice && !data.error)setTimeout(()=>{status.textContent=last;},5500);
     if(stamp.issue)row(section(),'Last sync needs attention','View details',help,'!');
+    if(stamp.stale && stamp.last)tip('Sync Alarms to refresh the schedule.');
+    if(stamp.last && !stamp.stale && !stamp.issue && stamp.configured!==undefined){
+      const box=section();
+      const summary=(title,ms,caption,tap)=>{
+        const b=button(box,null,tap,'row schedule');
+        const copy=el('span',b);
+        el('b',copy,title);
+        el('small',copy,caption);
+        if(ms)el('strong',b,clock(ms));
+        el('i',b,'›');
+      };
+      const next=stamp.upcoming?.[0];
+      if(next)summary('Next alarm',next.at,next.name+' · '+relativeDay(next.at),()=>send({op:'upcoming',index:0}));
+      else if(stamp.configured)summary('Next alarm',null,'None left in the synced schedule',()=>manage());
+      if(stamp.wake)summary('Next wake-up',stamp.wake,relativeDay(stamp.wake)+' · End of Sleep',wake);
+    }
     const main=section();
-    row(main,'Sync Alarms','Check Calendar for changes now',()=>send({op:'sync'},'Syncing alarms…'),'↻');
-    row(main,'Change Wake Time','Move your next Sleep event and its alarms',()=>send({op:'wake'},'Opening CA Wake Times…'),'☼');
+    row(main,'Sync Alarms','Update Clock alarms from your calendar',()=>send({op:'sync'},'Syncing alarms…'),'↻');
+    row(main,'Change Wake Time','Move your next Sleep event and its alarms',wake,'☼');
     row(main,'Manage Alarms','Edit an alarm or add one to an event',()=>manage(),'◷');
+    if(stamp.configured===false && !stamp.issue && !stamp.stale)intro();
     const other=section();
-    row(other,'Settings','Sleep and calendars to ignore',()=>send({op:'settings'}),'⚙');
+    row(other,'Settings','Sleep and calendars to ignore',()=>send({op:'settings'}),'⚙︎');
     row(other,'Troubleshooting','Sync status and setup checks',help,'?');
   }
   function help(){
     head('Troubleshooting','Calendar Alarms',goHome);
     const s=section('On this device');
-    row(s,'Calendar check',last);
+    row(s,'Last successful sync',last);
     if(stamp.checked)row(s,'Last attempt',date(stamp.checked)+' · '+clock(stamp.checked));
     if(stamp.issue)row(s,'Engine message',stamp.issue);
     if(data.errorLog)row(s,'Last Runtime error',data.errorLog);
-    tip('The Engine records a sync after reading Calendar and updating its schedule. Check Clock to confirm the final alarms.');
+    tip('Sync Alarms checks Clock after applying changes. Background syncs record the last successful schedule update.');
     const a=section('Setup');
     row(a,'Calendar access','Give both Scriptable and Shortcuts full Calendar access. Make sure your calendar is enabled.');
     row(a,'Files','Keep the Shortcuts bookmark in Scriptable pointed to iCloud Drive → Shortcuts. Download unavailable files in Files.');
@@ -426,13 +519,35 @@ function draw(data){
   }
   function list(){
     head('Manage Alarms','Calendar Alarms',goHome);
-    const tabs=el('div',page,null,'pills');
-    for(const [mode,label] of [['','With alarms'],[data.day||data.today,'All events']]){
-      const b=button(tabs,label,()=>manage(mode));
-      b.setAttribute('aria-pressed',String(!!mode===!!data.day));
+    const q=()=>search.value;
+    const selected=data.day||data.today||today();
+    const onDay=(day)=>manage(day,q(),!!data.all);
+    const shift=n=>{
+      const d=new Date(selected+'T12:00:00');
+      d.setDate(d.getDate()+n);
+      onDay(dayKey(d));
+    };
+    const nav=el('div',page,null,'date-nav');
+    const left=button(nav,'‹',()=>shift(-1));
+    left.setAttribute('aria-label','Previous day');
+    const picker=el('label',nav);
+    el('b',picker,data.day?date(selected+'T12:00:00'):'Choose a date');
+    const input=el('input',picker);input.type='date';input.value=selected;
+    input.setAttribute('aria-label','Choose a date');
+    input.onchange=()=>{if(input.value)onDay(input.value);};
+    const right=button(nav,'›',()=>shift(1));
+    right.setAttribute('aria-label','Next day');
+    const short=el('div',page,null,'quick');
+    for(const [day,caption] of [[data.today||today(),'Today'],['','Upcoming']]){
+      const b=button(short,caption,()=>onDay(day));
+      b.setAttribute('aria-pressed',String((data.day||'')===day));
     }
-    if(data.day)field(section(),'Date',data.day,v=>{if(v)manage(v);},'date');
-    else tip('Next 14 days. Choose All events to add an alarm or browse another date.');
+    const tabs=el('div',page,null,'pills');
+    for(const [all,label] of [[false,'With alarms'],[true,'All events']]){
+      const b=button(tabs,label,()=>manage(data.day,q(),all));
+      b.setAttribute('aria-pressed',String(all===!!data.all));
+    }
+    if(!data.day)tip('Upcoming shows the next 14 days. Pick a date to see a single day.');
     const search=el('input',page); search.type='search';search.placeholder='Search events and alarms';search.value=data.query||'';
     const container=el('div',page);
     const show=()=>{
@@ -449,13 +564,21 @@ function draw(data){
         const line=row(box,e.title,detail,e.issue?null:()=>send({op:'event',id:e.id,query:search.value}));
         line.querySelector('small').style.whiteSpace='pre-line';
       }
-      if(!box)el('p',container,q?'No matches.':data.day?'No events start on this day.':'No upcoming alarms. Choose All events to add one.');
+      if(!box){
+        el('p',container,q?'No matches.':data.all?'No events start in this range.':'No alarms in this range.');
+        if(!q && !data.all)button(container,'Choose a Calendar Event',()=>manage(data.day||data.today,'',true),'primary');
+        if(!q && !data.all && !data.day){
+          tip('Add an alarm to an existing event. Move the event in Calendar and its alarms move with it.');
+          button(container,'Open Calendar',()=>send({op:'calendar'}),'secondary');
+          button(container,'Explore the web editor',()=>send({op:'editor'}),'back');
+        }
+      }
       if(data.list.length===400)el('p',container,'Showing 400 events. Choose a specific date to narrow the list.');
     };
     search.oninput=show; show();
   }
 
-  const backToList=()=>manage(data.day,data.query);
+  const backToList=()=>manage(data.day,data.query,!!data.all);
   function detail(){
     const e=data.event;
     head(e.title,'Manage Alarms',backToList,time(e));
@@ -666,6 +789,7 @@ function draw(data){
     button(page,'Cancel',detail,'back');
   }
   if(data.page==='events')list();
+  else if(data.page==='event' && Number.isInteger(data.directIndex))edit(data.directIndex,copy(data.event.alarms[data.directIndex]));
   else if(data.page==='event')detail();
   else if(data.page==='settings')prefs();
   else home();
@@ -699,7 +823,27 @@ async function present(){
         case 'events':{
           const result=await eventsFor(msg);
           refs=result.refs;
-          data={page:'events',list:result.list,day:msg.day,query:msg.query,today:dateKey(new Date())};
+          data={page:'events',list:result.list,day:msg.day,all:msg.all,query:msg.query,today:dateKey(new Date())};
+          break;
+        }
+        case 'upcoming':{
+          const alarm=data.status.upcoming[msg.index];
+          if(!alarm)throw Error('The schedule changed. Sync Alarms to refresh it.');
+          const day=dateKey(new Date(alarm.start));
+          const result=await eventsFor({day,all:true});
+          const matches=result.refs.filter(s=>Date.parse(s.start)===alarm.start && Date.parse(s.end)===alarm.end &&
+            s.title===alarm.title && s.calendarID===alarm.calendarID);
+          if(matches.length!==1)throw Error('This event changed. Sync Alarms and choose it again.');
+          const s=matches[0], event=await target(s), {notes,...fields}=s, alarms=readBlock(notes).alarms;
+          const i=alarms.findIndex(a=>{
+            const m=/^([-+]?\d+)\s*([mhd]?)$/i.exec(String(a.offsetMin??0).trim());
+            const time=Date.parse(a.reference==='end'?s.end:s.start);
+            return a.alarmName===alarm.name && m && Math.floor(time/60000)+Number(m[1])*({d:1440,h:60}[m[2].toLowerCase()]||1)===alarm.original/60000;
+          });
+          if(i<0)throw Error('The alarm changed. Sync Alarms to refresh it.');
+          selected=s;
+          data={page:'event',day,all:false,tones:tones(),series:await seriesInfo(s),directIndex:i,
+            event:{...fields,alarms,guests:!!event.attendees?.length}};
           break;
         }
         case 'event':{
@@ -707,25 +851,14 @@ async function present(){
           const e=await target(s);
           selected=s;
           const {notes,...fields}=s;
-          data={page:'event',day:data.day,query:msg.query,tones:tones(),series:await seriesInfo(s),
+          data={page:'event',day:data.day,all:data.all,query:msg.query,tones:tones(),series:await seriesInfo(s),
             event:{...fields,alarms:readBlock(notes).alarms,guests:!!e.attendees?.length}};
           break;
         }
         case 'save':{
           if(data.page!=='event' || !selected)throw Error('Reopen this event.');
-          const started=Date.now();
-          const token=await stage(selected,msg.index,msg.alarm,msg.scope);
+          data=await performEdit(selected,msg);
           selected=null;
-          data={page:'home'};
-          let result;
-          try {result=await call(RECEIVER,token);} finally {
-            if(localJSON(ticketFile)?.key===token)clearTicket();
-          }
-          if(result!=='saved'){
-            data.error=result || 'No confirmation received. Check Calendar before retrying.';
-          }else{
-            data.notice='Alarm saved. '+(quietStatus().last>=started?'Check Clock for upcoming alarms.':'Use Sync Alarms to confirm the schedule.');
-          }
           break;
         }
         case 'settings':{
@@ -739,6 +872,8 @@ async function present(){
           data.notice+=' '+await sync();break;
         case 'sync':data={page:'home',notice:await sync()};break;
         case 'wake':await call('CA Wake Times'); data={page:'home'};break;
+        case 'calendar':Safari.open('calshow:');break;
+        case 'editor':Safari.open('https://copperpanman.github.io/Calendar-Alarms-for-iOS/');break;
       }
     } catch(e){data.error=e.message||String(e);}
   }

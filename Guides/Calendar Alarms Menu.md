@@ -1,6 +1,8 @@
 # Calendar Alarms on iPhone
 
-Open **Calendar Alarms**. The menu stays available after you sync or save. Close the sheet with the system close button when you are finished.
+Open **Calendar Alarms**. Use **‹ Back** to go back one screen, **Cancel** to discard the current edit and the system close button to exit. [Try a first alarm](../Setup%20Guide.md#2-try-your-first-alarm-on-iphone) using just your phone. Create events in Apple Calendar.
+
+**Next alarm** opens the scheduled alarm in the editor. This summary uses the last schedule, skips silent background actions and expired times, and excludes personal Clock alarms. **Next wake-up** opens the wake picker and shows the end of Sleep, which can differ from the first wake alarm. Refresh stale information with **Sync Alarms**. You can also plan several changes in the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) and adjust the same alarms later on your phone.
 
 | Goal | Where to go |
 | --- | --- |
@@ -15,7 +17,8 @@ Open **Calendar Alarms**. The menu stays available after you sync or save. Close
 
 ## Change one alarm
 
-1. Open **Manage Alarms**. The first list covers events starting today through the next 13 days. Search by event, calendar or alarm name. **All events** lets you pick a date outside that window. For an overnight event, use the day it starts.
+1. Open **Manage Alarms**. **Upcoming** covers today and the next 13 days. Tap the date or use the arrows for one day, or choose **Today**. Switch between **With alarms** and **All events** without losing the date. Search by event, calendar or alarm name. For an overnight event, use the day it starts.
+
 2. Tap an event, then tap an alarm or **Add Alarm**. Set the time relative to the start or end. **Enabled** keeps the alarm configuration when you turn it off.
 3. Optionally configure QR dismissal, OpenHabits task checks, conditions, retries, and ordered actions at the alarm or after a matching scan. Use the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) for printing QR codes, desktop setup and custom configurations.
 4. Tap **Review Changes**. Pick **This Event Only** or, for a recurring event, **This and Future Events**. To delete a single alarm, use **Remove Alarm** and review the same scope options. Cancel before choosing a scope to leave Calendar unchanged.
@@ -26,7 +29,9 @@ If Calendar asks you to choose another event, cancel. A changed, excluded, read-
 
 ## What gets synced
 
-The timestamp records the last successful Calendar schedule check on this device, including checks with no changes. The Engine then applies changes to Clock through Shortcuts. Ordinary background syncs do not send success banners. Check Clock for the final alarm times. If a check fails, the last successful timestamp stays in place.
+Manual **Sync Alarms** checks Clock after applying changes. You’ll see **Already up to date** or **Sync complete** with the changes it verified. If the changes could not be verified, check Clock before relying on them. Background syncs stay quiet and record the successful schedule check. The timestamp does not guarantee a particular alarm will sound.
+
+An edit has its own short-lived confirmation. The menu can show a verified save even when Shortcuts returns no text. If Calendar saved the selected date but the next occurrence could not be verified, inspect that date before changing anything else.
 
 Turn on **Skip other alarms during Sleep** to skip other alarms strictly inside an enabled calendar's event named **Sleep**. Its own alarms still run. Both boundary times remain eligible. A later sync can restore still-future times when Sleep moves. Skipped past rings are not replayed.
 

@@ -2487,8 +2487,13 @@ async function buildCalendarSchedule(nowSec) {
     ? events.filter(ev => ev.title === "Sleep" && ev.endDate > ev.startDate &&
       !calendarSettings.disabledCalendars.some(name => String(name).trim() === ev.calendar?.title)) : [];
   const sleepOwners = new Map();
+  const sources = new Map();
+  let wake = null, configured = false;
 
   for (const ev of events) {
+    if (ev.title === "Sleep" && !ev.isAllDay && +ev.endDate > nowSec*1000 && +ev.startDate < +ev.endDate &&
+        !calendarSettings.disabledCalendars.includes(ev.calendar?.title) && (!wake || +ev.endDate < wake))
+      wake = +ev.endDate;
     const notes = String(ev.notes ?? "");
 
     const hasAlarmName = /\balarmName\b/i.test(notes);
@@ -2524,6 +2529,7 @@ async function buildCalendarSchedule(nowSec) {
       }
 
       const a = norm.val;
+      configured = true;
       if (a.status !== "ON") continue;
 
       const baseEpoch = Math.floor(((a.reference === "end" ? ev.endDate : ev.startDate).getTime()) / 1000);
@@ -2539,6 +2545,7 @@ async function buildCalendarSchedule(nowSec) {
       }
 
       if (sleepEvents.includes(ev)) sleepOwners.set(key, ev);
+      sources.set(key,{start:+ev.startDate,end:+ev.endDate,calendarID:ev.calendar?.identifier||'',title:ev.title||''});
       expected.set(key, {
         ...a,
         calcFireTime,
@@ -2557,7 +2564,7 @@ async function buildCalendarSchedule(nowSec) {
     }
   }
 
-  return { expected, sleepEvents, sleepOwners };
+  return { expected, sleepEvents, sleepOwners, sources, wake, configured };
 }
 
 // Keep just the windows that could affect this occurrence or one of its retries.
@@ -2836,7 +2843,61 @@ if (typeof args.shortcutParameter?.notifyQRStart === "string") {
   return;
 }
 
-let scheduleChecked = false, scheduleAttempted = false;
+// The foreground menu displays a small schedule summary. Never cache event
+// notes or the user's unrelated Clock alarms for this purpose.
+function menuSummary(schedule, registry, now) {
+  const upcoming = [];
+  for (const e of registry) {
+    if (e.taskSatisfied || (e.silenceAlarm && !e.qrCodeID)) continue;
+    const source = schedule.sources.get(registryKey(e));
+    if (!source) continue;
+    const next = ownedAlarmSlots(e).map(s => s.epoch)
+      .filter(t => t > now && t <= now + WINDOW_FUTURE_SEC).sort((a,b) => a-b)[0];
+    if (next) upcoming.push({...source, name:e.alarmName, at:next*1000, original:e.calcFireTime*1000});
+  }
+  upcoming.sort((a,b) => a.at-b.at);
+  return {upcoming:upcoming.slice(0,12), wake:schedule.wake, configured:schedule.configured};
+}
+
+function menuClockPlan(out) {
+  const key = (name, time) => JSON.stringify([name,time]);
+  const add = new Set(out.alarmsToAdd.map(a => {
+    const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(a.time);
+    if (!m) throw Error("Invalid alarm time");
+    const hour = Number(m[1])%12 + (m[3].toUpperCase()==="PM"?12:0);
+    return key(a.name, pad2(hour)+":"+m[2]);
+  }));
+  const remove = new Set([...(out.alarmsToDeleteBeforeAdd || []),
+    ...(out.alarmsToDeleteBeforePlayback || []), ...out.alarmsToDelete]
+    .map(a => key(a.name, a.hh+":"+a.mm)));
+  // A disabled alarm may be deleted and re-created at the same time.
+  for (const k of add) remove.delete(k);
+  return {add:[...add], remove:[...remove]};
+}
+
+// A manual sync invokes this branch with a second native Clock snapshot.
+// There is no calendar fetch, scheduling, cleanup or playback on this path.
+function confirmMenuClock(key, alarms) {
+  const device = FileManager.local();
+  const path = name => device.joinPath(device.cacheDirectory(), name);
+  const pending = JSON.parse(device.readString(path("ca-manual-sync.json")));
+  const status = JSON.parse(device.readString(path("ca-last-check.json")));
+  if (pending.key !== key || status.request !== key || !status.ok || !status.plan ||
+      status.lastSync < pending.started || Date.now()-pending.started > 120000) return;
+  const all = new Map();
+  for (const a of alarms) {
+    const id=JSON.stringify([a.name,a.hh+":"+a.mm]);
+    const rows=all.get(id)||[];
+    rows.push(a.isEnabled);
+    all.set(id,rows);
+  }
+  const {add,remove}=status.plan;
+  const verified=add.every(k=>all.get(k)?.length===1 && all.get(k)[0]) && remove.every(k=>!all.has(k));
+  const result={key, verified, add:add.length, remove:remove.length, checked:status.lastSync};
+  device.writeString(path("ca-confirmed-sync.json"), JSON.stringify(result));
+}
+
+let scheduleChecked = false, scheduleAttempted = false, menuSchedule, homeSummary;
 let input;
 try {
   input = parseEngineInput(args.shortcutParameter);
@@ -2844,6 +2905,13 @@ try {
   output.qrHandoffVersion = input.reliableQRHandoff ? 1 : 0;
 } catch (e) {
   output.errorRegistry = `ERR: ${String(e)}`;
+  Script.setShortcutOutput(JSON.stringify(output));
+  Script.complete();
+  return;
+}
+const verifyClock = /^ca-sync-[a-f0-9-]{36}$/.exec(input.taskLogResponseRaw.trim());
+if (verifyClock) {
+  try { confirmMenuClock(verifyClock[0],input.iosAlarms); } catch (_) {} // Menu handles missing confirmation.
   Script.setShortcutOutput(JSON.stringify(output));
   Script.complete();
   return;
@@ -2915,6 +2983,7 @@ if (!input.completionOnly) {
     schedule ??= await buildCalendarSchedule(nowEpoch());
     registryAfter = runVerifier(input, registryAfter, schedule);
     scheduleChecked = !!schedule;
+    menuSchedule = schedule;
   }
   updateSleepSkips(registryAfter, schedule, input.iosAlarms);
 }
@@ -2955,6 +3024,9 @@ if (!commitOK) {
   output.qrLoop = false;
 } else {
   filterOutputAgainstCommittedSchedule(committedRegistry, input.iosAlarms, registryBefore, input.completionOnly);
+  if (scheduleChecked) {
+    try { homeSummary = menuSummary(menuSchedule, committedRegistry, nowEpoch()); } catch (_) {}
+  }
   output.qrLoop = !input.completionOnly && committedRegistry.some((entry) => entry.qrActive);
   const nextQR = committedRegistry.filter((entry) => entry.qrActive && entry.qrRestartFireTime > 0)
     .map((entry) => entry.qrRestartFireTime).sort((a, b) => a - b)[0];
@@ -3037,7 +3109,19 @@ if (scheduleAttempted && !input.completionOnly && (scheduleChecked || output.err
     let last = {};
     try { if (device.fileExists(receipt)) last = JSON.parse(device.readString(receipt)); } catch (_) {}
     const ok = scheduleChecked && !output.errorRegistry;
+    let request, plan;
+    try {
+      const ticket = device.joinPath(device.cacheDirectory(), "ca-manual-sync.json");
+      if (ok && device.fileExists(ticket)) {
+        const pending = JSON.parse(device.readString(ticket));
+        if (pending.started <= Date.now() && Date.now()-pending.started <= 120000) {
+          request = pending.key;
+          plan = menuClockPlan(output);
+        }
+      }
+    } catch (_) {}
     device.writeString(receipt, JSON.stringify({
+      request, plan, previousSync:last.lastSync||null, home:ok ? homeSummary : last.home,
       lastSync: ok ? Date.now() : last.lastSync || null, checkedAt: Date.now(),
       ok, issue: ok ? "" : output.errorRegistry.slice(0, 600),
       add: output.alarmsToAdd.length, remove: output.alarmsToDelete.length

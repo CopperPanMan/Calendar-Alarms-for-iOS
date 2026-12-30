@@ -48,8 +48,11 @@ print(json.dumps(a))
    assert.ok(raw.toLowerCase().includes(term.toLowerCase()),term);
  const calls=actions('runworkflow');
  assert.equal(calls[0].WFInput.Value.OutputName,'No Input');
- assert.equal(calls[1].WFInput.Value.OutputName,'FetchNewCache');
- assert.equal(calls[2].WFInput.Value.OutputName,'PlanEngineInput');
+ assert.equal(calls[1].WFInput.Value.OutputName,'Empty Sync Input');
+ assert.equal(calls[2].WFInput.Value.OutputName,'Clock Check');
+ assert.equal(calls[3].WFInput.Value.OutputName,'FetchNewCache');
+ assert.equal(calls[4].WFInput.Value.OutputName,'PlanEngineInput');
+ assert.equal(actions('text.match')[1].WFMatchTextPattern,'^ca-sync-[a-f0-9-]{36}$');
  const tail=require('../tools/background-actions.json');
  assert.deepEqual(a.slice(-tail.length),tail);
  assert.equal(tail[0].WFWorkflowActionParameters.WFInput.Value.Type,'ExtensionInput');

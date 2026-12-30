@@ -178,6 +178,20 @@ def build(installer=None):
             stop("No unique event matched the saved details. Check Shortcuts calendar access and reopen the event.")
         stop("Reopen Calendar Alarms to start a fresh edit.")
 
+    # Keep the extra read of Clock exclusive to manual sync. The first
+    # invocation runs the normal schedule. The second receives only an ID.
+    sync = add("text.match", "Manual Sync", WFInput=attachment(INCOMING, "String"),
+               text=inline(INCOMING, "String"), WFMatchTextPattern=r"^ca-sync-[a-f0-9-]{36}$")
+    with when(sync, condition=100):
+        engine = text("Sync Engine", "Calendar Alarm Engine")
+        empty = add("nothing", "Empty Sync Input")
+        add("runworkflow", WFWorkflowName=attachment(engine), WFWorkflow=attachment(engine),
+            WFShowWorkflow=False, WFInput=attachment(empty))
+        verify = text("Clock Check", inline(sync, "String"))
+        add("runworkflow", WFWorkflowName=attachment(engine), WFWorkflow=attachment(engine),
+            WFShowWorkflow=False, WFInput=attachment(verify))
+        stop("checked")
+
     # All alarm/scan input paths retain the original Shortcut Input (including
     # dictionary values). No WebView, installer or calendar edit in this branch.
     actions.extend(json.loads((TOOLS / "background-actions.json").read_text()))
