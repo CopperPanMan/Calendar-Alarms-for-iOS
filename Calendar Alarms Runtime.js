@@ -499,9 +499,21 @@ async function cache(optional = false) {
     throw new Error('OpenHabits cache is missing a successful reminderState.byID.');
   return c;
 }
+function trackingWindowCurrent(cache, now) {
+  const v = cache.virtualDay;
+  if (v?.enabled && !(Date.parse(v.windowStartISO) <= +now && +now < Date.parse(v.windowEndISO))) return false;
+  const clock = cache.correctionClock;
+  const stamp = Date.parse(cache.generatedAtISO || cache.lastUpdated);
+  if (!clock?.timezone || !Number.isFinite(clock.extension)) return true;
+  try {
+    const format = new Intl.DateTimeFormat("en-US", {timeZone:clock.timezone,year:"numeric",month:"numeric",day:"numeric"});
+    const day = t => format.format(new Date(+t - clock.extension * 3600000));
+    return day(stamp) === day(now);
+  } catch (_) { return false; }
+}
 function currentTaskCache(c) {
   const age = Date.now() - Date.parse(c.generatedAtISO);
-  return c.ok === true && !!c.reminderState?.byID && age >= 0 && age <= 90000;
+  return c.ok === true && !!c.reminderState?.byID && age >= 0 && age <= 90000 && trackingWindowCurrent(c,Date.now());
 }
 function reminder(c, metricIDs, brief) {
   const rs = c.reminderState;
@@ -728,6 +740,38 @@ const wakeHelp = 'Warning: No "Sleep" event found.\n\nCA Wake Times lets you cha
 function clock(d) {
   return `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2,'0')}${d.getHours() >= 12 ? 'PM' : 'AM'}`;
 }
+function isWakeAlarm(a) {
+  return !!a && typeof a.alarmName === 'string' && !!a.alarmName.trim() &&
+    String(a.status ?? 'ON').trim().toLowerCase() === 'on' &&
+    String(a.reference).trim().toLowerCase() === 'end' &&
+    /^[+-]?0+[mhd]?$/i.test(String(a.offsetMin ?? 0).trim()) &&
+    (a.silenceAlarm !== true || (a.qrEnabled !== false && !!String(a.qrCodeID || '').trim()));
+}
+function hasWakeAlarm(notes) {
+  // Match the first object array in Calendar Notes, including embedded
+  // action arrays and quoted brackets. Never treat an action as an alarm.
+  const text = String(notes || '');
+  for (let i=text.indexOf('['); i>=0; i=text.indexOf('[',i+1)) {
+    let depth=0, quoted=false, escape=false;
+    for (let j=i; j<text.length; j++) {
+      const c=text[j];
+      if (escape) { escape=false; continue; }
+      if (quoted && c==='\\') { escape=true; continue; }
+      if (c==='"') quoted=!quoted;
+      if (quoted) continue;
+      if (c==='[') depth++;
+      if (c===']' && --depth===0) {
+        try {
+          const rows=JSON.parse(text.slice(i,j+1));
+          if (!rows.length || rows.some(a=>a && typeof a==='object' && !Array.isArray(a)))
+            return rows.some(isWakeAlarm);
+        } catch (_) {}
+        break;
+      }
+    }
+  }
+  return false;
+}
 async function wakeInfo() {
   const start = new Date(Date.now() - 10 * 3600000);
   const end = new Date(Date.now() + 14 * 3600000);
@@ -738,18 +782,31 @@ async function wakeInfo() {
   if (events.length !== 1) return {error: events.length ?
     `Error: ${events.length} events named "Sleep" found. There can only be one.\nPeriod: ${start.toLocaleString()} to ${end.toLocaleString()}` : wakeHelp};
   const e = events[0];
+  if (e.isAllDay || +e.endDate <= Date.now() || e.calendar.allowsContentModifications === false)
+    return {error: 'Choose an editable, timed Sleep event that has not ended.'};
+  if (!hasWakeAlarm(e.notes))
+    return {error: 'Add an enabled wake alarm at the end of Sleep with a zero-minute offset.'};
   const hours = Math.round((e.endDate.getTime() - Date.now()) / 360000) / 10;
   return {error: '', start: e.startDate.toISOString(), end: e.endDate.toISOString(), calendar: e.calendar.title,
     notification: 'Morning Alarm set to ' + clock(e.endDate),
     warning: hours < 7.5 ? `Warning, only ${hours} hours until ${clock(e.endDate)} alarm.` : ''};
 }
-function wakePlan(r) {
+async function wakePlan(r) {
+  if (r.sleep.calendar) {
+    const live = await wakeInfo();
+    if (live.error || ['start','end','calendar'].some(k=>live[k] !== r.sleep[k]))
+      throw Error(live.error || 'Sleep changed. Choose a wake time again.');
+  }
   const oldStart = new Date(r.sleep.start), end = new Date(r.sleep.end);
   const duration = end.getTime() - oldStart.getTime();
   if (!Number.isFinite(duration) || duration <= 0) throw new Error('Sleep event duration must be positive.');
   const m = String(r.time).match(/^(\d{1,2}):(\d{2})$/);
   if (!m || +m[1] > 23 || +m[2] > 59) throw new Error('Wake time must be HH:mm.');
+  const date = end.toDateString();
   end.setHours(+m[1], +m[2], 0, 0);
+  if (end.toDateString() !== date || end.getHours() !== +m[1] || end.getMinutes() !== +m[2])
+    throw Error('That time does not exist on this date. Choose a different wake time.');
+  if (+end <= Date.now()) throw Error('That wake time has passed. Choose a later time.');
   const start = new Date(end.getTime() - duration);
   return {start: start.toISOString(), end: end.toISOString(), hh: end.getHours(), mm: end.getMinutes(),
     endFirst: start > oldStart, notification: 'Alarm Set for ' + clock(end), wakeTime: clock(end)};
@@ -819,6 +876,9 @@ try {
 } catch (error) {
   const op = foregroundSleepSettings ? 'sleep_settings' : request && request.op || 'startup';
   recordRuntimeError(op, error);
+  // Existing CA Wake Times immediately converts the result to dates. Stop
+  // the native workflow before either Calendar edit on an invalid plan.
+  if (op === 'wake_plan') throw error;
   if (foregroundSleepSettings) {
     const alert = new Alert();
     alert.title = 'Sleep settings';

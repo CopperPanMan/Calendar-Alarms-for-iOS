@@ -1,5 +1,6 @@
 """Build Calendar Alarms without changing Shortcuts, Calendar or user files."""
 import argparse
+import hashlib
 from contextlib import contextmanager
 import json
 from pathlib import Path
@@ -120,6 +121,14 @@ def build(installer=None):
 
     if installer is None:
         installer = (ROOT / "Inline Scriptable" / "Calendar Alarms Installer.js").read_text()
+        files = ("Calendar Alarm Engine.js", "Calendar Alarm QR Scanner.js",
+                 "Calendar Alarms Menu.js", "Calendar Alarms Runtime.js")
+        sources = {name: (ROOT / name).read_text() for name in files}
+        version = hashlib.sha256(json.dumps(sources, sort_keys=True).encode()).hexdigest()[:20]
+        marker = "/* CALENDAR_ALARMS_SOURCES */ null"
+        if installer.count(marker) != 1:
+            raise RuntimeError("Missing Calendar Alarms installer placeholder")
+        installer = installer.replace(marker, json.dumps(dict(version=version, sources=sources)))
     with when(INCOMING, condition=101):
         raw = add("dk.simonbs.Scriptable.UnifiedRunScriptIntent", "Install Report",
                   AppIntentDescriptor=SCRIPTABLE, source="javaScript", javaScript=installer,

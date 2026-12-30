@@ -359,8 +359,7 @@ async function getEnabledAlarmSourceCalendars() {
 
     return selected;
   } catch (e) {
-    addError(`WARN: failed to load calendar list; falling back to all calendars. (${String(e)})`);
-    return null;
+    throw new Error("Cannot apply calendar exclusions. Existing alarms retained. " + String(e));
   }
 }
 
@@ -745,7 +744,7 @@ function currentCachedCompletionScope(completedIDs) {
     const parsed = safeJSONParse(readRequiredState(fm, cachePath));
     const cache = parsed.ok ? parsed.val : null;
     const age = Date.now() - Date.parse(cache?.generatedAtISO);
-    if (!cache || cache.ok !== true || !(age >= 0 && age <= 90000)) return null;
+    if (!cache || cache.ok !== true || !(age >= 0 && age <= 90000) || !trackingWindowCurrent(cache,Date.now())) return null;
     if (!Array.isArray(completedIDs) || !completedIDs.length || !completedIDs.every(id => {
       const metric = cache.reminderState?.byID?.[id];
       return metric && metric.found !== false && metric.complete === true;
@@ -1464,7 +1463,8 @@ function schedulingFingerprint(entry) {
   return JSON.stringify([entry.nextFireTime, entry.taskCheckFireTime,
     entry.qrScanPlan, entry.qrScanMove,
     entry.qrRestartFireTime, entry.qrFallbackFireTime, entry.qrGeneration, entry.nativePlaybackID,
-    entry.firstQRFireTime, entry.maxReschedules, entry.taskSatisfied,
+    entry.firstQRFireTime, entry.maxReschedules, entry.configuredReschedules, entry.reschedulesUsed,
+    entry.taskIDs, entry.taskLoopEnabled, entry.checkTasksFirstTime, entry.taskSatisfied,
     entry.taskCheckFirstFireHandled, entry.qrPending, entry.lastHandledFireTime, entry.sleepSkippedFireTimes, entry.sleepWindows,
     entry.retiredAlarmTimes]);
 }
@@ -1715,6 +1715,18 @@ function estimateDriveMinutes(lat1, lon1, lat2, lon2) {
   return Math.round(clamped);
 }
 
+function trackingWindowCurrent(cache, now) {
+  const v = cache.virtualDay;
+  if (v?.enabled && !(Date.parse(v.windowStartISO) <= +now && +now < Date.parse(v.windowEndISO))) return false;
+  const clock = cache.correctionClock;
+  const stamp = Date.parse(cache.generatedAtISO || cache.lastUpdated);
+  if (!clock?.timezone || !Number.isFinite(clock.extension)) return true;
+  try {
+    const format = new Intl.DateTimeFormat("en-US", {timeZone:clock.timezone,year:"numeric",month:"numeric",day:"numeric"});
+    const day = t => format.format(new Date(+t - clock.extension * 3600000));
+    return day(stamp) === day(now);
+  } catch (_) { return false; }
+}
 async function checkTaskIDsCompleteFailOpen(taskIDs) {
   if (!Array.isArray(taskIDs) || !taskIDs.length) return true;
   const cachePath = ensureLockoutCachePathInitialized();
@@ -1733,7 +1745,7 @@ async function checkTaskIDsCompleteFailOpen(taskIDs) {
     return false;
   }
   const age = Date.now() - Date.parse(parsed.val.generatedAtISO);
-  if (!(age >= 0 && age <= 90000)) {
+  if (!(age >= 0 && age <= 90000) || !trackingWindowCurrent(parsed.val,Date.now())) {
     output.debug.taskCacheStale = true;
     return false;
   }
@@ -2275,6 +2287,7 @@ async function processFiredAlarm(input, registryAfter, fired, allowQR) {
       cancelQRLoop(entry);
       if (Number.isFinite(next)) {
         entry.maxReschedules = loopsRemaining - 1;
+        entry.reschedulesUsed = (entry.reschedulesUsed || 0) + 1;
         queueAddIOSIfMissing(input.iosAlarms, name, next);
       } else {
         entry.nextFireTime = 0;
@@ -2307,6 +2320,7 @@ async function processFiredAlarm(input, registryAfter, fired, allowQR) {
         // The last booked check can move even when the counter reaches zero.
         if (hasQR) entry.qrScanPlan = {due: next, windows};
         entry.maxReschedules = loopsRemaining - 1;
+        entry.reschedulesUsed = (entry.reschedulesUsed || 0) + 1;
         queueAddIOSIfMissing(input.iosAlarms, name, next);
         payload = {name, ...epochToHHMM(next)};
       }
@@ -2336,6 +2350,7 @@ async function processFiredAlarm(input, registryAfter, fired, allowQR) {
       const next = await computeRescheduleTime(entry, now, input.currentFocus, input.currentLocation, false);
       if (Number.isFinite(next)) {
         entry.maxReschedules = Math.max(0, Math.trunc(Number(entry.maxReschedules)) - 1);
+        entry.reschedulesUsed = (entry.reschedulesUsed || 0) + 1;
         entry.prevFireTime = entry.nextFireTime;
         entry.prevFireHHMM = entry.nextFireHHMM;
         entry.nextFireTime = next;
@@ -2467,12 +2482,27 @@ async function tryFastPath(input, registryAfter) {
   return { handled: true };
 }
 
+// Only the dedicated expiry event may bypass Sleep. A silent user alarm,
+// even one with a matching title, still follows the usual rules.
+function isUnlockExit(event, alarm) {
+  if (event.title !== 'Apps Unlocked' || alarm.alarmName !== 'Apps Unlocked Ends' ||
+      alarm.reference !== 'end' || Number(alarm.offsetMin) !== 0 || alarm.silenceAlarm !== true ||
+      alarm.qrCodeID || alarm.taskIDs?.length || alarm.shortcutsOnTrigger?.length !== 1) return false;
+  const hook = alarm.shortcutsOnTrigger[0];
+  if (!['Calendar Alarms', 'Calendar Alarms Actions'].includes(hook?.name) || hook.input?.length !== 1) return false;
+  try {
+    const op = JSON.parse(hook.input[0]);
+    return op.action === 'open' && op.operation === 'home_screen' && Object.keys(op).length === 2;
+  } catch (_) { return false; }
+}
+
 // ---------- Verifier ----------
 async function buildCalendarSchedule(nowSec) {
   const calcMinSec = nowSec - TTL_HARD_SEC, calcMaxSec = nowSec + WINDOW_FUTURE_SEC;
-  // still fetch events ±7 days because offsets can pull calcFireTime into our window
-  const start = new Date((nowSec - 7 * 86400) * 1000);
-  const end = new Date((nowSec + 7 * 86400) * 1000);
+  // Expand both edges of the *fire* window by the maximum allowed offset.
+  // Include a full additional minute because fire times round down.
+  const start = new Date((calcMinSec - 7 * 86400 - 60) * 1000);
+  const end = new Date((calcMaxSec + 7 * 86400 + 60) * 1000);
 
   let events = [];
   try {
@@ -2548,6 +2578,9 @@ async function buildCalendarSchedule(nowSec) {
       sources.set(key,{start:+ev.startDate,end:+ev.endDate,calendarID:ev.calendar?.identifier||'',title:ev.title||''});
       expected.set(key, {
         ...a,
+        unlockExit: isUnlockExit(ev, rawObj),
+        configuredReschedules: a.maxReschedules,
+        reschedulesUsed: 0,
         calcFireTime,
         prevFireTime: 0,
         prevFireHHMM: "",
@@ -2569,6 +2602,7 @@ async function buildCalendarSchedule(nowSec) {
 
 // Keep just the windows that could affect this occurrence or one of its retries.
 function sleepWindowsFor(schedule, entry) {
+  if (schedule.expected.get(registryKey(entry))?.unlockExit) return [];
   const owner = schedule.sleepOwners.get(registryKey(entry));
   const first = entry.calcFireTime, last = first + TTL_HARD_SEC;
   return schedule.sleepEvents.filter(ev => ev !== owner &&
@@ -2642,7 +2676,20 @@ function runVerifier(input, registryAfter, schedule) {
     }
     if (exp) {
       const hadTask = hasTaskLoop(entry), hadQR = !!entry.qrCodeID;
+      const requirement = e => hasTaskLoop(e)
+        ? JSON.stringify([e.checkTasksFirstTime, [...new Set(e.taskIDs.map(id => id.trim()))].sort()]) : "";
+      const changedTask = requirement(entry) !== requirement(exp);
       for (const field of calendarFields) entry[field] = exp[field];
+      if (changedTask && entry.taskSatisfied) {
+        // A completion belongs to one set of requirements. Rearm only a
+        // still-future original ring, never replay elapsed triggers or QR.
+        entry.taskSatisfied = false;
+        if (entry.calcFireTime > now) {
+          entry.taskCheckFirstFireHandled = false;
+          entry.nextFireTime = entry.calcFireTime;
+          setTaskCheck(entry, hasTaskLoop(entry) ? entry.calcFireTime : 0);
+        }
+      }
       if (!hadTask && hasTaskLoop(entry)) {
         const firstCheck = entry.qrActive || entry.qrPending
           ? (entry.taskLoopMin > 0 ? nowMinute + entry.taskLoopMin * 60 : 0) : entry.nextFireTime;
@@ -2656,7 +2703,20 @@ function runVerifier(input, registryAfter, schedule) {
         }
       }
       if (hadQR && !entry.qrCodeID) cancelQRLoop(entry);
-      entry.maxReschedules = Math.min(Number(entry.maxReschedules), Number(exp.maxReschedules));
+      // Old registries only stored the remaining count. Before the first
+      // fire none were consumed. Otherwise infer conservatively on migration.
+      if (entry.configuredReschedules == null && entry.calcFireTime < now) {
+        entry.reschedulesUsed = Math.max(entry.reschedulesUsed || 0,
+          exp.maxReschedules - Number(entry.maxReschedules));
+      }
+      entry.configuredReschedules = exp.maxReschedules;
+      entry.reschedulesUsed ??= 0;
+      entry.maxReschedules = Math.max(0, exp.maxReschedules - entry.reschedulesUsed);
+      if (entry.reschedulesUsed > exp.maxReschedules && entry.nextFireTime > now &&
+          entry.nextFireTime > entry.calcFireTime) {
+        if (hasTaskLoop(entry)) setTaskCheck(entry, 0);
+        else if (!entry.qrActive && !entry.qrPending) entry.nextFireTime = 0;
+      }
       const deadline = rescheduleDeadline(entry);
       if (entry.taskCheckFireTime > deadline) setTaskCheck(entry, 0);
       if (!hasTaskLoop(entry) && entry.nextFireTime > entry.calcFireTime && entry.nextFireTime > deadline) {

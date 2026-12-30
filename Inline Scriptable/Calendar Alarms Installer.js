@@ -6,13 +6,13 @@
 // - Looks for Calendar Alarm Engine.js
 // - Looks for Calendar Alarm QR Scanner.js
 // - Looks for Calendar Alarms Runtime.js and Calendar Alarms Menu.js
-// - Downloads missing scripts from GitHub
+// - Installs one validated release, backing up changed scripts first
 // - Looks for the Scriptable bookmark named "Shortcuts"
 // - Creates:
 //     Shortcuts/OpenHabits/Calendar Alarms/Alarm Tones
 //   if needed
 // - Downloads the six built-in alarm tones if missing
-// - NEVER overwrites an existing script or alarm tone
+// - Preserves settings, tones and edits made within the same release
 // - Returns JSON describing what happened
 
 // ---------------------------------------------------------
@@ -203,63 +203,91 @@ return data;
 // Install Scriptable scripts
 // ---------------------------------------------------------
 
-const {
-fm: scriptFM,
-dir: scriptDir,
-storage,
-} = getScriptDirectory();
+const BUNDLE = /* CALENDAR_ALARMS_SOURCES */ null;
+const RELEASE = BUNDLE?.version || "upgrade-1-" + VERSION;
+result.version = RELEASE;
+result.updated = [];
 
-result.storage = storage;
-result.directory = scriptDir;
-result.version = VERSION;
+async function installScripts(backupRoot) {
+  const {fm, dir, storage} = getScriptDirectory();
+  result.storage = storage;
+  result.directory = dir;
+  const marker = fm.joinPath(dir, ".calendar-alarms-release.txt");
+  const read = path => {
+    if (!fm.fileExists(path)) return null;
+    if (fm.isFileDownloaded && !fm.isFileDownloaded(path))
+      throw Error("Download the existing Calendar Alarms scripts from iCloud in Files, then retry.");
+    return fm.readString(path);
+  };
+  const previous = read(marker);
+  const changed = [];
+  const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+  const files = FILES.slice();
+  // Some earlier installations used this alternate Scriptable name.
+  if (fm.fileExists(fm.joinPath(dir, "Calendar Alarm Engine 2.js")))
+    files.push({...FILES[0], alias:"Calendar Alarm Engine 2.js"});
+  const sources = new Map();
+  for (const file of files) {
+    const name = file.alias || file.name;
+    const path = fm.joinPath(dir, name);
+    if (previous === RELEASE && fm.fileExists(path)) {
+      result.alreadyPresent.push(name);
+      continue;
+    }
+    const old = read(path);
+    if (!sources.has(file.name)) {
+      const source = BUNDLE ? BUNDLE.sources[file.name] : await downloadScript(file);
+      if (typeof source !== "string" || source.length < 100 || !source.includes(file.marker))
+        throw Error("Invalid script " + file.name);
+      new AsyncFunction(source);
+      sources.set(file.name,source);
+    }
+    const code = sources.get(file.name);
+    if (code === old) result.alreadyPresent.push(name);
+    else changed.push({name, path, old, code});
+  }
+  const archive = soundFM.joinPath(backupRoot,"Backups/Upgrade-" + Date.now());
+  for (const file of changed) {
+    if (file.old === null) continue;
+    if (!result.backup) {
+      if (soundFM.fileExists(archive)) throw Error("Another installation is running.");
+      soundFM.createDirectory(archive,true);
+      result.backup = archive;
+    }
+    const backup = soundFM.joinPath(archive,file.name);
+    soundFM.writeString(backup,file.old);
+    if (soundFM.readString(backup) !== file.old) throw Error("Could not back up " + file.name);
+  }
 
-for (const file of FILES) {
-const destination = scriptFM.joinPath(
-scriptDir,
-file.name
-);
-
-try {
-if (scriptFM.fileExists(destination)) {
-result.alreadyPresent.push(file.name);
-continue;
+  // Commit the marker last. If a write fails, restore the previous set.
+  const applied = [];
+  if (previous !== RELEASE) changed.push({path:marker,old:previous,code:RELEASE});
+  try {
+    for (const file of changed) {
+      if (read(file.path) !== file.old) throw Error("The installation changed. Please retry.");
+      applied.push(file);
+      fm.writeString(file.path,file.code);
+      if (fm.readString(file.path) !== file.code) throw Error("Verification failed for " + (file.name || "release marker"));
+    }
+  } catch (error) {
+    for (const file of applied.reverse()) {
+      try {
+        if (file.old !== null) fm.writeString(file.path,file.old);
+        else if (fm.fileExists(file.path)) fm.remove(file.path);
+      } catch (_) { result.errors.push("Restore " + (file.name || "version") + " from " + archive); }
+    }
+    throw error;
+  }
+  for (const file of applied) if (file.name)
+    (file.old === null ? result.installed : result.updated).push(file.name);
 }
-
-const source = await downloadScript(file);
-
-// Check again immediately before writing.
-if (scriptFM.fileExists(destination)) {
-  result.alreadyPresent.push(file.name);
-  continue;
-}
-
-scriptFM.writeString(destination, source);
-
-// Verify creation succeeded.
-if (!scriptFM.fileExists(destination)) {
-  throw new Error(
-    `File write did not create ${file.name}`
-  );
-}
-
-result.installed.push(file.name);
-
-} catch (e) {
-result.ok = false;
-
-result.errors.push(
-  `${file.name}: ${String(e)}`
-);
-
-}
-}
-
 // ---------------------------------------------------------
 // Locate / create the Alarm Tones directory
 // ---------------------------------------------------------
 
 let soundFM = null;
 let alarmTonesDir = null;
+let scriptsRoot;
 
 try {
 soundFM = FileManager.iCloud();
@@ -291,6 +319,7 @@ openHabitsDir,
 "Calendar Alarms"
 );
 
+scriptsRoot = calendarAlarmsDir;
 alarmTonesDir = soundFM.joinPath(
 calendarAlarmsDir,
 "Alarm Tones"
@@ -380,6 +409,10 @@ try {
 // Return to Shortcuts
 // ---------------------------------------------------------
 
+if (result.ok) {
+  try { await installScripts(scriptsRoot); }
+  catch (error) { result.ok = false; result.errors.push(String(error)); }
+}
 result.menuStatus = result.ok ? "ready" : "stop";
 Script.setShortcutOutput(
 JSON.stringify(result)

@@ -300,7 +300,7 @@ test('agenda uses local calendar days across DST and elapsed time for offsets',a
 });
 test('sleep suppression, disabled and silent labels do not change the source alarm',async()=>{
   const {api,add,files}=env();
-  add(0,JSON.stringify([{alarmName:'Wake',offsetMin:20}])).title='Sleep';
+  add(0,JSON.stringify([{alarmName:'Wake',reference:'end',offsetMin:0}])).title='Sleep';
   add(0,JSON.stringify([{alarmName:'First'},{alarmName:'Other',offsetMin:10,silenceAlarm:true},
     {alarmName:'Last',reference:'end',status:'OFF'}]));
   files.set(root+'settings.json',JSON.stringify({skipAlarmsDuringSleep:true}));
@@ -512,7 +512,7 @@ test('agenda uses effective QR dismissal and calendar colors without sending IDs
 test('wake control rechecks the event before CA Wake Times and reloads its new end afterwards',async()=>{
   const h=nativeHarness(),e=h.add(0,'');
   const now=Date.now();
-  Object.assign(e,{title:'Sleep',startDate:new Date(now-3600000),endDate:new Date(now+3600000)});
+  Object.assign(e,{title:'Sleep',notes:JSON.stringify([{alarmName:'Wake',reference:'end'}]),startDate:new Date(now-3600000),endDate:new Date(now+3600000)});
   const calls=[];
   h.api.call=async(...args)=>{calls.push(args);e.endDate=new Date(now+7200000);};
   const home=await h.step({op:'home'});
@@ -525,4 +525,30 @@ test('wake control rechecks the event before CA Wake Times and reloads its new e
   assert.match(changed.error,/Sleep event changed/);
   assert.equal(calls.length,1);
   assert.deepEqual(h.counts(),[0,0,0]);
+});
+
+test('identical titles are not proof of recurrence, quarterly occurrences are recognized by ID',async()=>{
+  const {api,add}=env(), e=add(), unrelated=add(1);
+  unrelated.identifier='standalone';
+  let info=await api.seriesInfo(api.stamp(e),e.calendar);
+  assert.equal(info.similar,false);
+  assert.equal(info.uncertain,true);
+  await assert.rejects(api.bridge(await api.stage(api.stamp(e),0,null,'future')),/another occurrence/);
+  const next=add(91);
+  info=await api.seriesInfo(api.stamp(e),e.calendar);
+  assert.equal(info.next,next.startDate.toISOString());
+  assert.equal(info.changed,false);
+});
+test('wake shortcut requires an enabled end alarm and the agenda marks the dedicated exit eligible',async()=>{
+  const {api,add,files}=env(),sleep=add(0,'');
+  sleep.title='Sleep';
+  assert.equal(api.sleepForPicker([sleep],+start),null);
+  sleep.notes=JSON.stringify([{alarmName:'Wake',status:'OFF',reference:'end'}]);
+  assert.equal(api.sleepForPicker([sleep],+start),null);
+  const e=add(0,JSON.stringify([{alarmName:'Apps Unlocked Ends',reference:'end',offsetMin:0,silenceAlarm:true,
+    shortcutsOnTrigger:[{name:'Calendar Alarms',input:['{"action":"open","operation":"home_screen"}']}]}]));
+  e.title='Apps Unlocked'; e.endDate=new Date(+start+60000);
+  files.set(root+'settings.json',JSON.stringify({skipAlarmsDuringSleep:true}));
+  const {list}=(await api.eventsFor({},start)).window;
+  assert.equal(list.find(x=>x.title===e.title).alarms[0].skipped,false);
 });

@@ -169,16 +169,18 @@ async function target(s,after=false) {
     throw Error('This calendar is excluded in Settings.');
   return e;
 }
-async function seriesInfo(s) {
-  const start=new Date(s.start), end=midnight(start,63);
-  const rows=(await CalendarEvent.between(midnight(start,-32),end)).filter(e=>
-    e.calendar.identifier===s.calendarID && +e.startDate!==+start &&
-    ((s.id && e.identifier===s.id) || e.title===s.title));
-  const future=rows.filter(e=>+e.startDate>+start).sort((a,b)=>+a.startDate- +b.startDate);
+async function seriesInfo(s, calendar) {
+  // Never infer a series from a common title. Limit the extended search to
+  // the selected calendar and only need later dates for a future edit.
+  const start=new Date(s.start), end=midnight(start,371);
+  const rows=(await CalendarEvent.between(start,end,[calendar])).filter(e=>
+    e.calendar.identifier===s.calendarID && +e.startDate>+start);
+  const future=rows.filter(e=>s.id && e.identifier===s.id).sort((a,b)=>+a.startDate- +b.startDate);
+  const uncertain=rows.some(e=>e.title===s.title && (!s.id || e.identifier!==s.id));
   const changed=future.some(e=>String(e.notes||'')!==s.notes || e.title!==s.title ||
     +e.endDate- +e.startDate!==Date.parse(s.end)-Date.parse(s.start) ||
     e.startDate.getHours()!==start.getHours() || e.startDate.getMinutes()!==start.getMinutes());
-  return {similar:!!rows.length, changed, next:future[0]?.startDate?.toISOString() || ''};
+  return {similar:!!future.length, uncertain, changed, next:future[0]?.startDate?.toISOString() || ''};
 }
 const ticketFile='ca-pending-edit-v1.json';
 function clearTicket() {
@@ -218,8 +220,10 @@ async function bridge(raw){
     }
     return recordEdit(key,{ok:'saved',warning:''});
   }
-  await target(s);
-  const info=await seriesInfo(s);
+  const current=await target(s);
+  const info=await seriesInfo(s,current.calendar);
+  if(scope==='future' && !info.similar)
+    throw Error('Could not verify another occurrence of this series. Choose This Event Only or edit in Calendar.');
   if(scope==='future' && info.changed)
     throw Error('A later date has different times or notes. Save only this event to protect those changes.');
   cache().writeString(cachePath(ticketFile),JSON.stringify({...job,claimed:true,next:info.changed?'':info.next}));
@@ -311,10 +315,32 @@ function calendarColor(calendar) {
   const color=/^#?([0-9a-f]{6})$/i.exec(calendar.color?.hex||'');
   return color?'#'+color[1]:null;
 }
+// Only the dedicated expiry event may bypass Sleep. A silent user alarm,
+// even one with a matching title, still follows the usual rules.
+function isUnlockExit(event, alarm) {
+  if (event.title !== 'Apps Unlocked' || alarm.alarmName !== 'Apps Unlocked Ends' ||
+      alarm.reference !== 'end' || Number(alarm.offsetMin) !== 0 || alarm.silenceAlarm !== true ||
+      alarm.qrCodeID || alarm.taskIDs?.length || alarm.shortcutsOnTrigger?.length !== 1) return false;
+  const hook = alarm.shortcutsOnTrigger[0];
+  if (!['Calendar Alarms', 'Calendar Alarms Actions'].includes(hook?.name) || hook.input?.length !== 1) return false;
+  try {
+    const op = JSON.parse(hook.input[0]);
+    return op.action === 'open' && op.operation === 'home_screen' && Object.keys(op).length === 2;
+  } catch (_) { return false; }
+}
+function isWakeAlarm(a) {
+  return !!a && typeof a.alarmName === 'string' && !!a.alarmName.trim() &&
+    String(a.status ?? 'ON').trim().toLowerCase() === 'on' &&
+    String(a.reference).trim().toLowerCase() === 'end' &&
+    /^[+-]?0+[mhd]?$/i.test(String(a.offsetMin ?? 0).trim()) &&
+    (a.silenceAlarm !== true || (a.qrEnabled !== false && !!String(a.qrCodeID || '').trim()));
+}
 function sleepForPicker(events,now) {
   // CA Wake Times has no event parameter. Only offer it on its one target.
   const matches=events.filter(e=>e.title==='Sleep' && +e.startDate>=now-10*3600000 && +e.startDate<=now+14*3600000);
-  return matches.length===1 && +matches[0].endDate>now && !matches[0].isAllDay ? matches[0] : null;
+  if(matches.length!==1 || +matches[0].endDate<=now || matches[0].isAllDay) return null;
+  try { return readBlock(String(matches[0].notes||'')).alarms.some(isWakeAlarm)?matches[0]:null; }
+  catch (_) { return null; }
 }
 async function eventsFor(view={},now=new Date()) {
   const today=dateKey(now), day=dayDate(view.day||today);
@@ -345,7 +371,7 @@ async function eventsFor(view={},now=new Date()) {
         x.calendarID===s.calendarID && x.start===+e.startDate && x.end===+e.endDate);
       return {alarmName:a.alarmName,index,at,scheduled:slot?.at,off:String(a.status||'ON').trim().toUpperCase()==='OFF',
         qr,silent:a.silenceAlarm===true && !qr,
-        skipped:sleep.some(b=>e!==b && +b.startDate<at && at<+b.endDate)};
+        skipped:!isUnlockExit(e,a) && sleep.some(b=>e!==b && +b.startDate<at && at<+b.endDate)};
     }).sort((a,b)=>a.at-b.at||a.index-b.index);
     const inRange=e.startDate>=first && e.startDate<limit;
     if(!inRange && !times.some(a=>(a.at>=first && a.at<limit)||(a.scheduled>=first && a.scheduled<limit)))continue;
@@ -494,7 +520,7 @@ async function alarmEditor(s,index) {
   const e=await target(s),{notes,...fields}=s,alarms=readBlock(notes).alarms;
   if(index===null)index=alarms.length;
   if(!Number.isInteger(index)||index<0||index>alarms.length)throw Error('Choose an alarm again.');
-  return {page:'event',index,...await editorChoices(),series:await seriesInfo(s),
+  return {page:'event',index,...await editorChoices(),series:await seriesInfo(s,e.calendar),
     event:{...fields,alarms,guests:!!e.attendees?.length,calendarColor:calendarColor(e.calendar)}};
 }
 
@@ -1709,7 +1735,9 @@ function draw(data){
     }else if(data.series.similar){
       tip('For a recurring event, the option below replaces Notes on this date and all later occurrences. Earlier dates stay the same.');
       button(page,'This and Future Events',()=>submit('future'),'secondary');
-    }else tip('No other matching dates were found nearby.');
+    }else if(data.series.uncertain){
+      tip('Other events share this title, but Calendar could not confirm they belong to this series. Use Calendar for a series edit.');
+    }else tip('No matching future occurrence was found within a year.');
     button(page,'Cancel',goHome,'back');
   }
   if(data.page==='event')openAlarm();
