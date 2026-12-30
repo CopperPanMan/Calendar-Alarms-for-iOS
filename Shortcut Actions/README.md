@@ -1,16 +1,18 @@
 # Shortcut action readouts
 
-These are complete manual action readouts. Engine and Scanner were updated on 2026-10-26 to match the approved installed **148-action Engine** and **88-action Scanner**; the other readouts retain their prior scope. The documents omit device-specific selections and are not byte-for-byte exports. Published iCloud links and installed Shortcuts are not changed by editing these files; the shared links still identify older flows. The user reported consecutive QR looping without the prior every-other-execution failure, while a few timeout messages remained around three minutes. See the [exact reductions and validation limits](../Development/October%2026%20Reliability%20Update.md). That result does not establish Scanner/completion behavior on the phone or guarantee future automation reliability.
+Install all five together. Open **Calendar Alarms** for sync, alarm edits, settings and wake times. **CA Wake Times** also runs directly from the Home Screen. The [Calendar Alarms build](Calendar%20Alarms.md) includes the native source and Mac signing instructions. The published iCloud links for **Calendar Alarms Actions** still refer to the previous version.
+
+The Engine and Scanner readouts describe the October 26 native flows. See the [device checks and validation limits](../Development/October%2026%20Reliability%20Update.md). The readouts omit personal selections.
 
 | Shortcut | Full readout |
 | --- | --- |
 | Calendar Alarm Engine | [Actions](Calendar%20Alarm%20Engine.md) |
-| Calendar Alarms Actions | [Actions](Calendar%20Alarms%20Actions.md) |
+| Calendar Alarms | [Actions](Calendar%20Alarms.md) |
 | Calendar Alarms QR Scanner | [Actions](Calendar%20Alarms%20QR%20Scanner.md) |
 | CA Wake Times | [Actions](CA%20Wake%20Times.md) |
 | CA qrClockCloser | [Actions](CA%20qrClockCloser.md) |
 
-Install matching scripts and native flows together. Calendar Alarms Actions uses the [OpenHabits background refresh](../Guides/OpenHabits%20Integration.md#background-refresh) with `fetch_new_cache` and numeric `cacheOK`. The Engine returns before playback for forwarded completion reports; trigger groups finish before their QR playback begins. The Scanner includes explicit JSON conversion, Boolean comparisons, and visible warnings. Wake Times preserves the original Sleep duration and uses exact disabled-calendar names.
+Install matching scripts and native flows together. Calendar Alarms uses the [OpenHabits background refresh](../Guides/OpenHabits%20Integration.md#background-refresh) with `fetch_new_cache` and numeric `cacheOK`. The Engine returns before playback for forwarded completion reports; trigger groups finish before their QR playback begins. The Scanner includes explicit JSON conversion, Boolean comparisons, and visible warnings. Wake Times preserves the original Sleep duration and uses exact disabled-calendar names.
 
 Keep established Shortcut names and the separate qrClockCloser automation on iOS 26 and 27. Each readout identifies native field types and explicit inputs. `→ Name` labels a magic variable; Set Variable is an actual action. Comments and empty-field markers are instructions, not literal text to pass to a script.
 

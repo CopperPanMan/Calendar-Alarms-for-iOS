@@ -38,16 +38,22 @@ For example, reference **start** with an offset of `-15` to ring fifteen minutes
 
 ### Everyday Changes
 
-- **Create:** Copy the Editor's output into your event's notes, then close Calendar or run **Calendar Alarm Engine**. Keep one configuration block per event; ordinary notes can sit outside it.
-- **Edit:** Load the event's existing notes or configuration in the Editor. Replace the old block with the revised one rather than appending another block.
-- **Disable:** Set an alarm to **OFF**, copy the revised block back, and sync.
-- **Delete:** Remove the alarm in the Editor and replace the block. To remove every alarm for an event, remove its block or delete the event, then sync.
+Open [**Calendar Alarms**](Guides/Calendar%20Alarms%20Menu.md).
 
-The Engine schedules the next 24 hours of alarms. If an edit was made on another device, wait until it reaches Apple Calendar on your phone and run Engine to sync it. An already-active QR instance keeps separate runtime state; scan it to stop its current prompt.
+- Choose a date using the arrows, or tap the date for **Today**, **Next 14 Days** and **Choose Date**. The selected date carries between the two views.
+- In **Events**, tap **New Event**, an event title to change the event, or **＋** to add an alarm. Events appear on the day they start.
+- In **Alarms**, choose an alarm by its firing time. A reminder can fall on a different day than its event. Turn off **Enabled** to keep its settings for later, or use **Remove Alarm**.
+- Tap **Review Changes**. Choose **This Event Only** or **This and Future Events** when available. The latter applies the complete updated Notes field to those occurrences. Review any exceptions first.
+
+If using the web editor, replace the existing configuration block in Notes. Keep one block per event and put ordinary notes outside it.
+
+The Engine schedules the next 24 hours. For edits made on another device, wait until they reach Apple Calendar on your iPhone, then choose **Sync**. An already-active QR instance keeps separate state. Scan it to stop its current prompt.
 
 ---
 
 ## QR Alarms
+
+On iPhone, open **QR dismissal → Require a scan**. Choose **Show QR Code** to save, share or print the generated code. **Scan Existing Code** imports a previously printed Calendar Alarms code. See [editing an alarm](Guides/Calendar%20Alarms%20Menu.md#optional-alarm-settings) for task checks, location favorites and automatic dismissal.
 
 Use a QR alarm when you want to require physical action to turn off an alarm.
 
@@ -117,7 +123,7 @@ Use **Task Looping** when an alarm should keep returning until you complete one 
   - **Example 1:** Remind me every 30 minutes to feed the dog until I log that I fed it.
   - **Example 2:** Loop a QR alarm that makes me go to my computer until I log that I planned my workday.
   - **Example 3:** Remind me to go to bed until I log that I flossed.
-- **Calendar Alarms Actions** refreshes task state when handling a task fire. An iOS recording hook can also notify Engine promptly; editing the Sheet or Notion does not launch an iPhone Shortcut by itself. A separate **Task Alarm Resetter** Shortcut is not required.
+- **Calendar Alarms** refreshes task state when handling a task fire. An iOS recording hook can also notify Engine promptly; editing the Sheet or Notion does not launch an iPhone Shortcut by itself. A separate **Task Alarm Resetter** Shortcut is not required.
 
 See [OpenHabits Integration](Guides/OpenHabits%20Integration.md) for connection steps, metric IDs, completion behavior, and tests. The same guide covers **OpenHabits Reminder** actions, which report task status without enabling a loop.
 
@@ -146,17 +152,17 @@ Update **Calendar Alarm Engine**, **Calendar Alarm QR Scanner** and **Calendar A
 
 1. Create a timed calendar event named exactly **Sleep** that spans your usual sleep period—for example, from 11:00 p.m. to 7:00 a.m. The shortcut will not find an event with a different name.
 2. Make the event repeat on the nights when you normally sleep so that your wake schedule recurs. **CA Wake Times** will not work if it cannot find a **Sleep** event for the current night.
-3. Use the [Calendar Alarm Editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) to add alarms to the event:
+3. Tap **＋** beside Sleep in **Events** or use the [Calendar Alarm Editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) to add alarms.
    - Reference the event’s **end** for wake-up alarms. An offset of `0` makes the alarm go off at the selected wake time; negative or positive offsets place alarms before or after it.
    - Reference the event’s **start** for bedtime reminders or actions.
-4. Paste the generated alarm configuration into the **Sleep** event’s notes.
+4. Review and save the alarms. If you used the web editor, paste its output into the **Sleep** event’s Notes.
 5. Run **CA Wake Times** and follow its setup prompts.
 
-Keep only one matching **Sleep** event in the nearby search period and use a calendar Calendar Alarms is allowed to read. The current repository helper looks for event starts between nine hours ago and fourteen hours ahead.
+Keep only one matching **Sleep** event in the nearby search period and use a calendar Calendar Alarms is allowed to read. The current repository helper looks for event starts between ten hours ago and fourteen hours ahead.
 
 ### Change Your Next Wake Time
 
-Run **CA Wake Times** and select one of the suggested wake times or enter a custom time. The shortcut shifts both the **Sleep** event's start and end so that it ends at your selected wake time. This preserves the event’s duration and keeps its bedtime and wake-up alarms in the same positions relative to the event. Calendar Alarms then syncs the updated alarms with the Clock app.
+Tap **Events → Change Wake Time** under the eligible Sleep event or run **CA Wake Times** directly. Select one of the suggested wake times or enter a custom time. The shortcut shifts both the **Sleep** event's start and end so that it ends at your selected wake time. This preserves the event’s duration and keeps its bedtime and wake-up alarms in the same positions relative to the event. Calendar Alarms then syncs the updated alarms with the Clock app.
 
 For faster access, add **CA Wake Times** to your Home Screen or use it as a widget. You can then move your next sleep and wake alarms together without opening Calendar or editing each alarm individually.
 
@@ -167,7 +173,7 @@ For faster access, add **CA Wake Times** to your Home Screen or use it as a widg
 
 ## Calendar Settings and Sharing
 
-Run **Calendar Alarms Actions** without input to change which calendars it ignores. Choose **Input Calendars to Ignore**, enter their exact Apple Calendar names separated by commas, or submit a blank value to include all calendars. **Skip** keeps existing settings. Run Engine after changing them to reconcile scheduled alarms.
+Open **Calendar Alarms → Settings**. Select the calendars to ignore and tap **Save & Sync**. The **Skip other alarms during Sleep** setting suppresses other scheduled rings strictly inside a **Sleep** event. Its own alarms and rings at either boundary remain eligible.
 
 To share alarms, share a calendar using your calendar provider's sharing controls. Each person who wants alarms needs their own Calendar Alarms installation, access to that calendar in Apple Calendar, and settings that include it. Anyone with edit access can add or change alarm-configured events. Edits reach each phone after calendar sync and its next Engine run; sharing does not directly create a remote Clock alarm.
 

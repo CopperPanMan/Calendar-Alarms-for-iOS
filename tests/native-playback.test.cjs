@@ -65,3 +65,10 @@ test('native begin retains completion passthrough and Clock guard',async()=>{
  assert.equal(p.completionOnly,1);assert.equal(p.cleanInput,input);assert.equal(p.session,undefined);
  const g=await h.runtime({op:'engine_begin',nativePlaybackV2:true,input:'Clock'});assert.equal(g.clock,1);assert.equal(g.activeCount,1);
 });
+
+test('native QR playback defaults to an installed tone and preserves custom paths', async()=>{
+ for(const [sound,expected] of [[undefined,'marimba.mp3'],['  ','marimba.mp3'],['Nature/a.mp3','Nature/a.mp3']]){
+   const {p}=await playing([qr({qrSoundPath:sound})]);
+   assert.equal(p.nativePlaybackPlan.soundPath,'Alarm Tones/'+expected);
+ }
+});

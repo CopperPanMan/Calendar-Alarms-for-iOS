@@ -91,7 +91,7 @@ Each Shortcut entry has an exact `name` and optional `input` list. Inputs are tr
     "shortcutsOnTrigger": [
       { "name": "Turn Desk Lights On", "input": ["work"] },
       {
-        "name": "Calendar Alarms Actions",
+        "name": "Calendar Alarms",
         "input": ["{\"action\":\"timer\",\"operation\":\"start\",\"minutes\":25}"]
       }
     ],
@@ -110,7 +110,7 @@ See [Rescheduling](Guides/Rescheduling.md) for examples and the meaning of the E
 | --- | --- | --- |
 | `contextEnabled` | Apply saved driving, location and calendar rules; false preserves the rules without applying them | `true` when omitted; Editor starts new alarms at `false` |
 | `locationMode` | `"whitelist"` runs only inside a listed location; `"blacklist"` blocks inside it | `"off"` |
-| `locations` | Coordinate triples: `[[latitude, longitude, radiusMeters], ...]` | `[]`; radius 1–500 meters, default 50 when omitted |
+| `locations` | Coordinates with optional label `[[latitude, longitude, radiusMeters, "name"], ...]`. Everyone who can read these Notes can see the label and coordinates. | `[]`; radius 1–500 meters, default 50 when omitted |
 | `silenceIfDriving` | Block the fire while Driving Focus is active | `"OFF"`; `"ON"` enables it |
 | `conflictingCalendars` | Exact Apple Calendar names whose overlapping events can postpone the alarm | `[]` |
 | `rescheduleMode` | `"fixed"` retries blocked fires periodically; `"smart"` uses estimates and calendar buffers | Omitted: legacy timing remains active |
@@ -150,7 +150,7 @@ Requires the [OpenHabits integration](Guides/OpenHabits%20Integration.md), inclu
 
 Update the Engine, QR Scanner and Runtime scripts before using `taskLoopEnabled: false`; older scripts ignore the flag. Omitting it preserves existing metric-based task behavior.
 
-A missing metric, stale cache, or failed refresh does not prove completion. Current task checks use explicit completion flags in `reminderState.byID`. The runtime refreshes task state through **Calendar Alarms Actions**; do not configure a `TASK_WEBAPP_ID` in the Engine.
+A missing metric, stale cache, or failed refresh does not prove completion. Current task checks use explicit completion flags in `reminderState.byID`. The runtime refreshes task state through **Calendar Alarms**; do not configure a `TASK_WEBAPP_ID` in the Engine.
 
 ```json
 [

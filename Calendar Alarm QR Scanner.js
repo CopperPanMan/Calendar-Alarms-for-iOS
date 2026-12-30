@@ -5,6 +5,7 @@
 //
 // Mode A (no input): choose active QR alarm name (earliest firstQRFireTime) + decide if menu should show.
 // Mode B (input=qrCodeID): acquire lock, set matching active QR alarms qrActive=false,
+//                          move an existing task check from the scan minute,
 //                          return owned QR alarm deletions + scan actions.
 //
 // IMPORTANT:
@@ -51,6 +52,17 @@ function finalizeErrorRegistry(errLines) {
   return s;
 }
 
+// A legacy installer downloads only three files. Until the menu is installed,
+// keep its original receiver working for new and previously cached events.
+const CALENDAR_ALARMS_ACTIONS = (() => {
+  try {
+    const fm = FileManager.iCloud();
+    if (fm.documentsDirectory && !fm.fileExists(fm.joinPath(fm.documentsDirectory(), "Calendar Alarms Menu.js")))
+      return "Calendar Alarms Actions";
+  } catch (_) {}
+  return "Calendar Alarms";
+})();
+
 function normalizeShortcutInputArray(raw) {
   if (Array.isArray(raw)) {
     return raw
@@ -66,7 +78,9 @@ function normalizeShortcutInputArray(raw) {
 
 function normalizeShortcutAction(raw) {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
-    const name = typeof raw.name === "string" ? raw.name.trim() : "";
+    const original = typeof raw.name === "string" ? raw.name.trim() : "";
+    const name = original === "Calendar Alarms Actions" || original === "Calendar Alarms"
+      ? CALENDAR_ALARMS_ACTIONS : original;
     const input = normalizeShortcutInputArray(raw.input);
     return { name, input };
   }
@@ -299,13 +313,15 @@ function releaseLock(fm, lockPath, id) {
   }
 }
 
+function isActiveQR(entry) {
+  if (entry?.qrActive !== true) return false;
+  // A skipped restart never invokes Engine to retire this QR session.
+  const restart = Number(entry.qrRestartFireTime);
+  return !(restart > 0 && restart <= nowEpoch() && entry.sleepSkippedFireTimes?.includes(restart));
+}
+
 function pickActiveQRAlarm(registryArr) {
-  const active = [];
-  for (const a of registryArr) {
-    if (!a || typeof a !== "object") continue;
-    if (a.qrActive !== true) continue;
-    active.push(a);
-  }
+  const active = registryArr.filter(isActiveQR);
   if (!active.length) return null;
 
   const now = nowEpoch();
@@ -408,7 +424,51 @@ function clockSlot(epoch, storedHHMM) {
   return { hh, mm };
 }
 
-function scanAlarmDeletions(registry, scannedEntries) {
+// The Engine issues a plan only for a booked follow-up. A QR restart,
+// deferred alarm, completed task or exhausted loop cannot create a new one.
+function planScannedCheck(entry, scanMinute, ticket) {
+  const plan = entry.qrScanPlan;
+  const from = Number(entry.taskCheckFireTime);
+  const interval = Number(entry.taskLoopMin);
+  if (!plan || plan.due !== from || !(from > 0) || !hasTaskLoop(entry) || entry.taskSatisfied ||
+      !Number.isInteger(interval) || interval <= 0 || !(Number(entry.calcFireTime) > 0)) return;
+  delete entry.qrScanPlan;
+
+  // Clock schedules in whole minutes. Never shorten a longer context delay.
+  let epoch = Math.max(from, scanMinute + interval * 60);
+  if (entry.rescheduleMode === "smart" && entry.contextEnabled !== false) {
+    for (const [start, end] of plan.windows || []) {
+      if (epoch >= start && epoch < end) epoch = end;
+    }
+  }
+  const deadline = Number(entry.calcFireTime) + Number(entry.rescheduleWindowMinutes ?? 120) * 60;
+  if (epoch === from && epoch <= deadline) return;
+  const {hh, mm} = epochToHHMM(epoch);
+  const hhmm = hh + ":" + mm;
+  const sleeping = entry.sleepWindows?.some(([start, end]) => epoch > start && epoch < end);
+  if (epoch <= deadline && !sleeping) {
+    // The native Scanner deletes QR-only alarms before it dispatches actions.
+    // Leave both task pointers on the original until the Engine sees the
+    // replacement enabled in Clock, even when the old time is also a QR tick.
+    entry.qrScanMove = {ticket, from, epoch, hhmm};
+    return;
+  }
+
+  // No replacement should ring. Sleep-skipped times remain recoverable if
+  // Sleep changes, while a check outside the original window ends the loop.
+  const prior = clockSlot(from, entry.taskCheckHHMM);
+  if (prior && !entry.sleepSkippedFireTimes?.includes(from)) {
+    const old = prior.hh + ":" + prior.mm;
+    const retired = entry.retiredAlarmTimes || (entry.retiredAlarmTimes = []);
+    if (!retired.some(slot => slot.hhmm === old)) retired.push({epoch: from, hhmm: old});
+  }
+  const skipped = sleeping && epoch <= deadline;
+  entry.taskCheckFireTime = entry.nextFireTime = skipped ? epoch : 0;
+  entry.taskCheckHHMM = entry.nextFireHHMM = skipped ? hhmm : "";
+  if (skipped) entry.sleepSkippedFireTimes = [...new Set([...(entry.sleepSkippedFireTimes || []), epoch])];
+}
+
+function scanClockChanges(registry, scannedEntries, ticket) {
   const qrFields = [["qrRestartFireTime", "qrRestartHHMM"],
     ["qrFallbackFireTime", "qrFallbackHHMM"], ["qrBackupFireTime", "qrBackupHHMM"]];
   const key = (name, slot) => `${name}|||${slot.hh}|||${slot.mm}`;
@@ -417,14 +477,19 @@ function scanAlarmDeletions(registry, scannedEntries) {
   for (const entry of registry) {
     if (!entry || typeof entry !== "object" || entry.taskSatisfied === true) continue;
     const task = hasTaskLoop(entry);
+    if (entry.qrScanMove && entry.qrScanMove.ticket !== ticket) {
+      protectedTimes.add(key(entry.alarmName, clockSlot(entry.qrScanMove.epoch, entry.qrScanMove.hhmm)));
+    }
     const fields = [];
+    const ownsQR = isActiveQR(entry) || entry.qrPending;
     if (task || (!scanned.has(entry) &&
-        (entry.qrActive || entry.qrPending || !(Number(entry.firstQRFireTime) > 0)))) {
+        (ownsQR || !(Number(entry.firstQRFireTime) > 0)))) {
       fields.push(["nextFireTime", "nextFireHHMM"]);
     }
     if (task) fields.push(["taskCheckFireTime", "taskCheckHHMM"]);
-    if (entry.qrActive || entry.qrPending) fields.push(...qrFields);
+    if (ownsQR) fields.push(...qrFields);
     for (const [time, mirror] of fields) {
+      if (entry.sleepSkippedFireTimes?.includes(entry[time])) continue;
       const slot = clockSlot(entry[time], entry[mirror]);
       if (slot) protectedTimes.add(key(entry.alarmName, slot));
     }
@@ -434,7 +499,10 @@ function scanAlarmDeletions(registry, scannedEntries) {
     const name = String(entry.alarmName ?? "").trim();
     if (!name) continue;
     const fields = hasTaskLoop(entry) ? qrFields : [...qrFields, ["nextFireTime", "nextFireHHMM"]];
-    const slots = fields.map(([time, mirror]) => clockSlot(entry[time], entry[mirror]));
+    // Skipped retry pointers keep their original times for scheduling. Only
+    // a previous Clock slot in retiredAlarmTimes can still need deletion.
+    const slots = fields.filter(([time]) => !entry.sleepSkippedFireTimes?.includes(entry[time]))
+      .map(([time, mirror]) => clockSlot(entry[time], entry[mirror]));
     if (Array.isArray(entry.retiredAlarmTimes)) {
       for (const retired of entry.retiredAlarmTimes) {
         if (retired) slots.push(clockSlot(retired.epoch, retired.hhmm));
@@ -444,7 +512,25 @@ function scanAlarmDeletions(registry, scannedEntries) {
       if (slot && !protectedTimes.has(key(name, slot))) deletions.set(key(name, slot), { name, ...slot });
     }
   }
-  return Array.from(deletions.values());
+  // The existing Run Shortcut loop accepts a dictionary for Actions and
+  // text for the Engine. No alarm times are accepted from a QR or a callback.
+  const additions = new Map();
+  let confirm = false;
+  for (const entry of scannedEntries) {
+    const move = entry.qrScanMove;
+    if (!move || move.ticket !== ticket) continue;
+    confirm = true;
+    const slot = clockSlot(move.epoch, move.hhmm);
+    const id = key(entry.alarmName, slot);
+    if (protectedTimes.has(id)) continue;
+    const time = (Number(slot.hh) % 12 || 12) + ":" + slot.mm + (Number(slot.hh) >= 12 ? " PM" : " AM");
+    additions.set(id, {name: entry.alarmName, time});
+  }
+  const actions = [];
+  if (additions.size) actions.push({name: CALENDAR_ALARMS_ACTIONS,
+    input: {action: "create_alarms", alarmsToAdd: Array.from(additions.values())}});
+  if (confirm) actions.push({name: "Calendar Alarm Engine", input: ["confirm-qr-scan/" + ticket]});
+  return {deletions: Array.from(deletions.values()), actions};
 }
 
 async function clearFinishedQRNotification(fm, registryPath) {
@@ -458,7 +544,7 @@ async function clearFinishedQRNotification(fm, registryPath) {
       // or remaining QR alarm still owns the shared notification.
       const rows = JSON.parse(safeReadString(fm, registryPath));
       if (!Array.isArray(rows)) throw new Error('Invalid QR notification registry.');
-      if (rows.some(row => row.qrActive === true)) return;
+      if (rows.some(isActiveQR)) return;
       const remaining = deadline - Date.now();
       if (!(remaining > 0)) throw new Error('QR notification cleanup timed out.');
       let timer;
@@ -476,6 +562,7 @@ async function clearFinishedQRNotification(fm, registryPath) {
 }
 
 async function runModeB(fm, paths, qrCodeID) {
+  const scanMinute = Math.floor(nowEpoch() / 60) * 60;
   const out = {
     mode: "scan",
     identifiedAlarms: 0,
@@ -512,8 +599,7 @@ async function runModeB(fm, paths, qrCodeID) {
     const scannedEntries = [];
 
     for (const a of reg) {
-      if (!a || typeof a !== "object") continue;
-      if (a.qrActive !== true) continue;
+      if (!isActiveQR(a)) continue;
 
       const name = String(a.alarmName ?? "").trim();
       const code = String(a.qrCodeID ?? "");
@@ -522,6 +608,7 @@ async function runModeB(fm, paths, qrCodeID) {
         a.qrActive = false;
         a.qrPending = false;
         a.qrPendingSince = 0;
+        planScannedCheck(a, scanMinute, lock.id);
         scannedEntries.push(a);
         out.identifiedAlarms += 1;
         if (name) matchedNames.push(name);
@@ -540,7 +627,8 @@ async function runModeB(fm, paths, qrCodeID) {
 
     // Keep the schedule pointers until Engine confirms native Clock deletion.
     // Protect shared task/occurrence times after every matching QR instance stops.
-    out.alarmsToDelete = scanAlarmDeletions(reg, scannedEntries);
+    const clock = scanClockChanges(reg, scannedEntries, lock.id);
+    out.alarmsToDelete = clock.deletions;
     out.vibrate = out.identifiedAlarms > 0;
 
     if (out.shortcutsToRunDetailed.length > 1) {
@@ -571,10 +659,13 @@ async function runModeB(fm, paths, qrCodeID) {
       }
     }
 
+    // Schedule and verify before user actions that can open apps or exit.
+    // Keep the legacy single-action fields pointed at the user's scan action.
     if (!out.shortcutToRun) {
       out.shortcutToRun = out.shortcutsToRun[0] || "";
       out.shortcutToRunInput = out.shortcutsToRunDetailed[0]?.input || [];
     }
+    out.shortcutsToRunDetailed.unshift(...clock.actions);
 
     const savedRegistry = JSON.stringify(reg);
     if (!ownsLock(fm, paths.lock, lock.id)) {

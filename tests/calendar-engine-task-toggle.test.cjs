@@ -121,3 +121,41 @@ for (const component of ['scanner', 'runtime']) {
     assert.deepEqual(h.times(), []);
   });
 }
+
+test('a completion follows the required IDs, never the title alone',async()=>{
+  for(const next of [['floss'],['exercise'],[]]){
+    const a=task({offsetMin:60,taskLoopEnabled:true});
+    const h=new Harness([a]); await h.install(); h.at(1);
+    await h.engine(JSON.stringify({ok:true,metricsByID:[{metricID:'floss',complete:true}],
+      completionScope:{timezone:'UTC',evaluatedAtISO:new Date(h.now).toISOString(),
+        windowStartISO:'2026-10-05T00:00:00Z',windowEndISO:'2026-10-06T00:00:00Z'}}));
+    assert.equal(h.registry()[0].taskSatisfied,true);
+    a.taskIDs=next; h.at(2); await h.engine();
+    const unchanged=next[0]==='floss';
+    assert.equal(h.registry()[0].taskSatisfied,unchanged);
+    assert.deepEqual(h.times(),unchanged?[]:['13:00']);
+  }
+});
+test('editing the limit adjusts the remaining budget and sync never replenishes it',async()=>{
+  const a=task({taskLoopEnabled:true,offsetMin:10,taskLoopMin:5,maxReschedules:1});
+  const h=new Harness([a]); await h.install();
+  a.maxReschedules=3; h.at(1);await h.engine();assert.equal(h.registry()[0].maxReschedules,3);
+  for(const [t,left] of [[10,2],[15,1],[20,0],[25,0]]){
+    h.at(t,1); const r=await h.engine();
+    assert.equal(r.alarmsToAdd.length,t===25?0:1);
+    h.at(t,10); await h.engine();
+    assert.equal(h.registry()[0].maxReschedules,left);
+  }
+});
+
+test('a just-expired tracking day cannot silence the first alarm of the next day',async()=>{
+  const h=new Harness([task({offsetMin:1,taskLoopEnabled:true,shortcutsOnTrigger:[{name:'Check',input:[]}]})]);
+  await h.install(); h.setCompletion({floss:true});
+  const file=require('./helpers/calendar-engine-harness.cjs').cachePath;
+  const c=JSON.parse(h.disk.get(file));
+  c.virtualDay={enabled:true,windowStartISO:new Date(h.now-86400000).toISOString(),windowEndISO:new Date(h.now+60000).toISOString()};
+  h.disk.set(file,JSON.stringify(c));h.at(1,1);
+  const r=await h.engine();
+  assert.equal(h.registry()[0].taskSatisfied,false);
+  assert.ok(r.triggerShortcutsToRunDetailed.some(a=>a.name==='Check'));
+});

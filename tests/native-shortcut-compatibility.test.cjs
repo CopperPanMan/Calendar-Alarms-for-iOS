@@ -56,7 +56,7 @@ test('v1 Scanner output stays JSON text with Boolean menu and scan flags', async
 
 test('the native refresh uses the background receiver and preserves the action input', () => {
   const fs = require('node:fs');
-  const doc = fs.readFileSync(require.resolve('../Shortcut Actions/Calendar Alarms Actions.md'), 'utf8');
+  const doc = fs.readFileSync(require.resolve('../Shortcut Actions/Calendar Alarms.md'), 'utf8');
   const flow = doc.split('IF: PlanRefresh is Yes')[1].split('END IF')[0];
   assert.match(flow, /TEXT: fetch_new_cache\s+→ FetchNewCache\s+TEXT: OpenHabits\s+→ OpenHabitsName\s+RUN SHORTCUT: OpenHabitsName\s+Input: FetchNewCache \(Text\)/);
   assert.match(flow, /Dictionary: RefreshResult\s+Key: cacheOK\s+→ RefreshCacheOK \(Number\)/);

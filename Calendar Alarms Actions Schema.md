@@ -1,10 +1,12 @@
 # Calendar Alarms Actions JSON Schema
 
-`Calendar Alarms Actions` performs one logical action per invocation. Calendar Alarm Engine passes exactly one serialized JSON object as one string in the Shortcut input array. To sequence actions, add multiple entries to `shortcutsOnTrigger` or `qrShortcutsOnScan`.
+Open **Calendar Alarms** without input for the menu. The Engine and QR Scanner resolve the previous **Calendar Alarms Actions** name in existing notes and cached entries. Update any direct calls from other custom shortcuts by name.
+
+With an action input, `Calendar Alarms` performs one logical action per invocation. Calendar Alarm Engine passes exactly one serialized JSON object as one string in the Shortcut input array. To sequence actions, add multiple entries to `shortcutsOnTrigger` or `qrShortcutsOnScan`.
 
 ```json
 {
-  "name": "Calendar Alarms Actions",
+  "name": "Calendar Alarms",
   "input": ["{\"action\":\"timer\",\"operation\":\"start\",\"minutes\":15}"]
 }
 ```
@@ -57,7 +59,7 @@ For configuration through the Editor, see the [Actions guide](Guides/Actions.md)
 ```
 
 - `color_filters` turns the Color Filters setting on or off. The user chooses the actual filter in iOS Settings.
-- `brightness` accepts `percent` from 0 through 100. Calendar Alarms Actions converts it to the native 0–1 brightness value.
+- `brightness` accepts `percent` from 0 through 100. Calendar Alarms converts it to the native 0–1 brightness value.
 - `appearance` accepts `light` or `dark`.
 
 ### Open

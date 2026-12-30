@@ -113,7 +113,7 @@ test('deleting the last shortcut removes its key from exported JSON', () => {
   assert.equal('qrShortcutsOnScan' in output, false);
 });
 
-test('normalization and export retain supported values without adding location labels', () => {
+test('normalization and export retain supported values and optional location labels', () => {
   const alarm = renderReady({
     alarmName: 'Round trip',
     qrSoundLen: 3.75,
@@ -123,7 +123,8 @@ test('normalization and export retain supported values without adding location l
 
   const output = cleanAlarm(alarm);
   assert.equal('qrSoundLen' in output, false);
-  assert.deepEqual(output.locations, [[0, -73.9, 25]]);
+  assert.deepEqual(output.locations, [[0, -73.9, 25, 'Home']]);
+  assert.deepEqual(cleanAlarm(normalizeAlarm(output)).locations, output.locations);
   assert.deepEqual(output.shortcutsOnTrigger, [{ name: 'Count', input: [0, 'text'] }]);
 });
 
@@ -278,4 +279,20 @@ test('new mode, zero smart interval and zero window round-trip', () => {
   assert.equal(restored.rescheduleMode, 'smart');
   assert.equal(restored.rescheduleIntervalMinutes, 0);
   assert.equal(restored.rescheduleWindowMinutes, 0);
+});
+
+test('the web editor imports the previous built-in name and exports Calendar Alarms', () => {
+  const existing = { name: 'Calendar Alarms Actions', input: [JSON.stringify({ action: 'cue', operation: 'haptic' })] };
+  const alarm = normalizeAlarm({ alarmName: 'Example', shortcutsOnTrigger: [existing], qrShortcutsOnScan: [existing], qrCodeID: 'desk' });
+  const exported = cleanAlarm(alarm);
+  for (const key of ['shortcutsOnTrigger', 'qrShortcutsOnScan']) {
+    assert.equal(alarm[key][0].editorType, 'cue');
+    assert.equal(exported[key][0].name, 'Calendar Alarms');
+    assert.deepEqual(exported[key][0].input, existing.input);
+  }
+});
+
+test('unnamed locations stay compatible and named locations round-trip between phone and web',()=>{
+  const value=renderReady({locations:[[0,5,30],[0,0,50,'Home, east'],[-45,1,10,'  ']]});
+  assert.deepEqual(cleanAlarm(value).locations,[[0,5,30],[0,0,50,'Home, east'],[-45,1,10]]);
 });

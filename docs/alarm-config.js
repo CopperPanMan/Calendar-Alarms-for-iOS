@@ -1,6 +1,6 @@
 /* Pure alarm-model helpers shared by the editor and its automated tests. */
 (function exposeAlarmConfig(globalScope) {
-  const ACTIONS_SHORTCUT_NAME = 'Calendar Alarms Actions';
+  const ACTIONS_SHORTCUT_NAME = 'Calendar Alarms';
   const PUBLIC_ACTIONS = ['notification', 'timer', 'focus', 'display', 'open', 'openhabits_reminder', 'audio', 'cue'];
   const SOUND_FOLDER = 'Alarm Tones/';
   const BUILT_IN_SOUNDS = [
@@ -46,6 +46,7 @@
           }))
         : [],
     };
+    if (shortcut.name.trim() === 'Calendar Alarms Actions') shortcut.name = ACTIONS_SHORTCUT_NAME;
     if (shortcut.name === ACTIONS_SHORTCUT_NAME && shortcut.input.length === 1 && shortcut.input[0].type === 'text') {
       try {
         const action = JSON.parse(String(shortcut.input[0].value));
@@ -193,7 +194,11 @@
     if (alarm.locationMode && alarm.locationMode !== 'off') cleaned.locationMode = alarm.locationMode;
     const locations = alarm.locations
       .filter((loc) => Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lon)) && Number.isFinite(Number(loc.radius)))
-      .map((loc) => [Number(loc.lat), Number(loc.lon), Number(loc.radius)]);
+      .map((loc) => {
+        const point = [Number(loc.lat), Number(loc.lon), Number(loc.radius)];
+        if (loc.name?.trim()) point.push(loc.name.trim());
+        return point;
+      });
     if (locations.length) cleaned.locations = locations;
     if (alarm.silenceIfDriving === 'ON') cleaned.silenceIfDriving = 'ON';
 

@@ -229,3 +229,9 @@ test('main registry failure still stops step playback despite optional notificat
   const next = await h.step(session, first, {completedPlaybackToken: first.playbackToken});
   assert.equal(next.play, 0); assert.equal(next.hasError, 1); assert.equal(next.reason, 'runtime_error');
 });
+
+test('older QR sessions use Marimba when a saved alarm has no sound', async()=>{
+  const h=fixture(), session=(await h.run({op:'engine_begin',input:''})).session;
+  h.rows([{...h.alarm,qrSoundPath:undefined}]);
+  assert.equal((await h.run({op:'qr_poll',session})).fileName,'marimba.mp3');
+});

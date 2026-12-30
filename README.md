@@ -12,23 +12,25 @@ Calendar Alarms is free, open source, and combines capabilities that are spread 
 
 ## How Does This Work?
 
-1. Choose an event you wish to add alarms to.
-2. Configure the alarms for that event using the online [**Alarm Editor**](https://copperpanman.github.io/Calendar-Alarms-for-iOS/), or by describing them to an AI with a link to [this repository](https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/).
-3. Paste the alarm configuration it generates into your event’s **Notes** field.
+Open [**Calendar Alarms**](Guides/Calendar%20Alarms%20Menu.md) on your iPhone. **Alarms** shows times in chronological order. **Events** groups alarms by the calendar event they belong to.
 
-And you’re done!
+1. Select **Events** and tap **＋** beside an existing event. Or tap **New Event** and save the native calendar card to open **Add Alarm**.
+2. Set when the alarm should ring relative to the event's start or end.
+3. Review the change. Apply it to one occurrence or to this and future events when available.
 
-Alarms for each day are automatically scheduled around midnight and deleted after they have triggered, and the system automatically handles configured alarm behavior when any alarm goes off. You can manually sync alarms by either closing your calendar app, or by running the *Engine* shortcut. And you can edit alarms at any time by pasting the configuration back into the Editor, and re-syncing once finished.
+The alarm lives in the event’s Notes. Tap the event title to move it, or tap an individual alarm to change its timing. The automatic syncs keep Clock updated. Tap **Sync** to apply changes manually. Use **Change Wake Time** on the next eligible Sleep event or keep **CA Wake Times** on your Home Screen for the quick picker.
 
-Once installed, it’s simple to use.
+**Planning a whole week?** Use the [web editor](https://copperpanman.github.io/Calendar-Alarms-for-iOS/) beside your desktop calendar for multiple alarms, task checks and printable QR codes. Copy each event’s configuration into its Notes. The same alarms open on your iPhone. Everyday setup and editing can happen entirely on your phone.
+
+> **Preview** — The menu is available in the [new shortcut build](Shortcut%20Actions/Calendar%20Alarms.md). The published iCloud links still include the previous **Calendar Alarms Actions** shortcut. With that version, use the web editor and paste the configuration into Notes.
 
 ## What Am I Installing?
 
-Calendar Alarms is not an app. Instead, it's a set of five Apple Shortcuts (including optional tools), a few paired automations, and a free helper app called Scriptable that lets the Shortcuts handle the more complex logic. Everything runs on your own iPhone and iCloud account, with the only exception being the optional OpenHabits Metrics integration described below.
+Install all five Apple Shortcuts together, set up their automations, and add the free Scriptable app. Open **Calendar Alarms** for everyday use. You can also put **CA Wake Times** directly on your Home Screen for a quick native picker. Everything runs on your own iPhone and iCloud account, with the only exception being the optional OpenHabits Metrics integration described below.
 
 You don't need to understand or write any code. Once installed, the system is your copy: you can inspect it, modify it, build on it, or ignore the technical parts entirely.
 
-It takes about 5–10 minutes to install, and another optional 10–15 minutes afterward to run through a demo that lets you verify that everything is working correctly.
+Try [one alarm on your iPhone](Guides/Calendar%20Alarms%20Menu.md#try-your-first-alarm), then move its event and watch the alarm follow it in Clock.
 
 ## Feature Highlights
 
@@ -70,9 +72,7 @@ You can then paste any individual event’s alarms back into the Editor to adjus
 
 ## Ready to Install?
 
-Installation takes approximately 5–10 minutes, and you do not need to understand the underlying code.
-
-The guide walks through each installation step, followed by an optional 10–15 minute tutorial and test event so you can learn the basic workflow and verify that everything is working correctly before relying on it.
+Start on your iPhone with one event, move it and check Clock. The guide also covers desktop planning and an optional demo for advanced features.
 
 ### [**→ Setup Guide**](Setup%20Guide.md)
 
