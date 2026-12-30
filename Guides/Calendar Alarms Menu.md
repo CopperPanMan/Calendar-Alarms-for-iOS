@@ -12,6 +12,10 @@ After [installing the shortcuts and automations](../Setup%20Guide.md), tap **Syn
 4. Return to **Events**, tap the event title and move it ten minutes later. Save and check Clock. The alarm should move with the event and the original time should disappear.
 5. Delete only your test event in Calendar and close Calendar. Check Clock again. To keep the event, use **Remove Alarm** on its alarm row instead.
 
+**Where the alarm lives.** Calendar Alarms saves a settings block in the event’s Notes. Leave that block intact in Calendar. Anyone who can read the event can also read those settings, including location names and coordinates.
+
+Use **Settings → Setup checklist** to review the latest sync and confirm your automations. To test the closing automation, move your test event in Apple Calendar and close Calendar, then check Clock without tapping Sync. The [advanced demo](../Setup%20Guide.md#optional-advanced-demo-and-permissions-check) is optional. It uses a sample Notes block to demonstrate automatic actions, permission requests and QR dismissal. You can create everyday alarms entirely on your phone without pasting code.
+
 ## Find a time or an event
 
 - **Alarms** sorts by the time each alarm is set to fire. Tap a time to edit that alarm. Earlier times fold under **Earlier today**. Today's list also previews up to three alarms for tomorrow. The next alarm gets a blue highlight when it matches the latest synced schedule.
@@ -31,10 +35,20 @@ A 6 PM Wednesday reminder attached to Thursday's midnight Sleep event appears in
 
 ## Add or change an alarm
 
-1. In **Alarms**, tap an alarm or use **Add Alarm** to choose an event. In **Events**, tap the **＋** beside an event or one of its alarms. The title opens the event itself.
-2. Set when it should ring relative to the event's start or end. Turn off **Enabled** to keep a rule for later. Disabled, silent and Sleep-skipped times have labels.
-3. Optionally configure QR dismissal, OpenHabits task checks, conditions, retries and ordered actions. Use the online editor for printable QR codes and desktop planning.
-4. Tap **Review Changes**. Pick **This Event Only** or **This and Future Events** when available. **Remove Alarm** uses the same review. Cancelling leaves the alarm configuration unchanged. After saving, the menu returns to your list.
+1. Tap **Add Alarm → Choose an event**. Search by title or calendar on the selected day, change dates or choose **New Event**. Your draft stays open while you choose. In **Events**, tap **＋** beside an event to start with that event selected.
+2. Give the alarm a name and choose when it should ring relative to the event’s start or end. Check the large time and date preview, especially for alarms that cross midnight. Turn off **Enabled** to keep an alarm for later.
+3. Open any optional section below the preview. Each heading summarizes its current settings. Open **Actions** for automatic dismissal.
+4. Tap **Review Changes** and check the before and after values. Pick **This Event Only** or **This and Future Events** when available. **Remove Alarm** uses the same review. Cancelling leaves the alarm configuration unchanged. A new event you already saved stays in Calendar.
+
+Tap an existing alarm to edit it. Its parent stays fixed. **Duplicate Alarm** copies the draft into a new slot with a different name. Choose an event and review the actions, conditions and QR code before saving the copy. Copies initially use the same QR code.
+
+### Optional alarm settings
+
+- **QR dismissal.** Turn on **Require a scan** to generate an editable ID. Choose **Show QR Code** to share, print or save an image. **Scan Existing Code** reads a Calendar Alarms ID without launching the scanned URL or dismissing a live alarm. If the scanner is unavailable, type the existing ID. Print a new code whenever you change the ID. Multiple alarms sharing a code can be dismissed together. Add scan-specific actions under **After scanning**.
+- **OpenHabits tasks.** Select metrics by name or enter one ID at a time. All selected metrics must be complete. Sync OpenHabits to refresh the list. The picker uses local metric names and IDs. Use the same picker in an OpenHabits reminder action.
+- **Conditions.** Choose calendars to avoid, Driving Focus and location rules. Use **Add Location** to enter coordinates or request the current position. Choose a radius of 1–500 meters and an optional name. **Save as Favorite on This Device** stores a local copy for reuse. Tap **Done** to apply the place to the draft. Removing a favorite leaves existing alarms unchanged.
+- **Follow-ups.** Set the maximum number of additional attempts and check the plain-language explanation. Conditions and tasks share that limit. Fixed timing retries blocked alarms at the chosen interval. Smart timing can use an estimate such as the end of a meeting. QR restarts have separate rules.
+- **Actions.** Select **Automatically dismiss the Clock alarm** to dismiss Clock while still running actions. Clock may ring briefly. A QR alarm still requires a scan. Use the arrows to reorder actions. Tap one to edit its settings or remove it.
 
 The editor changes the selected alarm inside the existing Notes block and preserves the surrounding text and other alarms. A series edit applies the **whole resulting Notes field** to the chosen dates. Calendar may notify invitees. Choose a single-date edit for exceptions. The menu checks matching events up to 62 days ahead for different times, durations or notes and offers only a single-date edit when it finds a conflict. Scriptable cannot reliably identify every recurrence exception.
 

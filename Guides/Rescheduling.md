@@ -51,7 +51,7 @@ Choose a **Location Mode**, then **+ Add Location**:
 | Avoid these locations (`blacklist`) | Do not run inside any listed location. Retry at the interval. |
 | Ignore location (`off`) | Do not apply location checks. |
 
-Supply **Lat**, **Long**, and **Radius m**. Copy decimal coordinates from a map's location details; latitude is first and longitude second. For example, latitude `40.0907`, longitude `-82.8767`, and radius `200` describe a 200-meter circle. Replace the example with your own location. **Name** is only an Editor label.
+Supply **Lat**, **Long**, and **Radius m**. Copy decimal coordinates from a map's location details; latitude is first and longitude second. For example, latitude `40.0907`, longitude `-82.8767`, and radius `200` describe a 200-meter circle. Replace the example with your own location. Both editors save the optional **Name** as the fourth coordinate entry. The Engine uses the first three numbers. Anyone with access to the event can see its location labels and coordinates. On iPhone, **Use Current Location** fills in the coordinates on request. A favorite is a separate copy saved on that device.
 
 The Engine accepts a radius from **1 to 500 meters**. Grant Scriptable location access on the first unlocked test. Smart arrival timing is a rough distance-based estimate with 14 minutes of overhead, not live traffic or routing. The minimum interval still applies. If the arrival estimate is beyond the original-time window, the occurrence stops instead of retrying earlier.
 

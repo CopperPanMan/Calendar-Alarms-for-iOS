@@ -192,6 +192,13 @@ def build(installer=None):
             WFShowWorkflow=False, WFInput=attachment(verify))
         stop("checked")
 
+    # An explicit editor request reads text only. Never open the scanned URL or
+    # pass it to QR dismissal, and leave all automation input paths untouched.
+    scan = add("text.match", "Import QR", WFInput=attachment(INCOMING, "String"),
+               text=inline(INCOMING, "String"), WFMatchTextPattern=r"^ca-qr-import-[a-f0-9-]{36}$")
+    with when(scan, condition=100):
+        stop(add("scanbarcode", "Code Text"))
+
     # All alarm/scan input paths retain the original Shortcut Input (including
     # dictionary values). No WebView, installer or calendar edit in this branch.
     actions.extend(json.loads((TOOLS / "background-actions.json").read_text()))

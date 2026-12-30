@@ -110,7 +110,7 @@ See [Rescheduling](Guides/Rescheduling.md) for examples and the meaning of the E
 | --- | --- | --- |
 | `contextEnabled` | Apply saved driving, location and calendar rules; false preserves the rules without applying them | `true` when omitted; Editor starts new alarms at `false` |
 | `locationMode` | `"whitelist"` runs only inside a listed location; `"blacklist"` blocks inside it | `"off"` |
-| `locations` | Coordinate triples: `[[latitude, longitude, radiusMeters], ...]` | `[]`; radius 1–500 meters, default 50 when omitted |
+| `locations` | Coordinates with optional label `[[latitude, longitude, radiusMeters, "name"], ...]`. Everyone who can read these Notes can see the label and coordinates. | `[]`; radius 1–500 meters, default 50 when omitted |
 | `silenceIfDriving` | Block the fire while Driving Focus is active | `"OFF"`; `"ON"` enables it |
 | `conflictingCalendars` | Exact Apple Calendar names whose overlapping events can postpone the alarm | `[]` |
 | `rescheduleMode` | `"fixed"` retries blocked fires periodically; `"smart"` uses estimates and calendar buffers | Omitted: legacy timing remains active |

@@ -120,6 +120,10 @@ function validateAlarm(a){
     if(!Array.isArray(a.taskIDs) || !a.taskIDs.some(x=>String(x).trim())) throw Error('Enter at least one metric ID.');
     range('taskLoopMin',1,500,0);
   }
+  if(a.locations!=null && (!Array.isArray(a.locations)||!a.locations.every(p=>Array.isArray(p)&&p.length>=2&&p.length<=4&&
+    Number.isFinite(p[0])&&Math.abs(p[0])<=90&&Number.isFinite(p[1])&&Math.abs(p[1])<=180&&
+    (p.length<3||Number.isInteger(p[2])&&p[2]>=1&&p[2]<=500)&&(p.length<4||typeof p[3]==='string'))))
+    throw Error('Check the coordinates and radius for each location.');
   range('maxReschedules',0,10,1);
   if(a.rescheduleMode) {
     range('rescheduleIntervalMinutes',a.rescheduleMode==='fixed'?1:0,500,10);
@@ -399,11 +403,92 @@ async function nativeCard(day,s,blank=false) {
     return {saved:result,error:'Calendar changed the alarm notes. Review them in Calendar before syncing.'};
   return {saved:result};
 }
+// Only picker labels and IDs cross into the WebView, never log values or credentials.
+function metricChoices(){
+  try {
+    const fm=FileManager.iCloud(), root=fm.bookmarkedPath('Shortcuts');
+    const p=fm.joinPath(root,'OpenHabits/OpenHabits Metrics/lockoutCache.json');
+    if(!fm.fileExists(p) || (fm.isFileDownloaded && !fm.isFileDownloaded(p)))return [];
+    const snapshot=JSON.parse(fm.readString(p)), menu=snapshot?.loggerMenu;
+    if(!snapshot?.ok || menu?.version!==1 || !Array.isArray(menu.metrics))return [];
+    const unique=new Map();
+    for(const m of menu.metrics){
+      if(typeof m?.metricID!=='string' || !m.metricID.trim())continue;
+      unique.set(m.metricID,{id:m.metricID,name:String(m.displayName||m.metricID)});
+    }
+    return [...unique.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  }catch(_){return [];}
+}
+function savedPlaces(next){
+  // Explicit opt-in. Saved places stay local to this device. A selected place
+  // is copied into the event, so removing a favorite can't change other alarms.
+  const fm=cache();
+  if(!fm.documentsDirectory)return [];
+  const file=fm.joinPath(fm.documentsDirectory(),'calendar-alarm-places-v1.json');
+  const places=fm.fileExists(file)?JSON.parse(fm.readString(file)):[];
+  if(!Array.isArray(places))throw Error('Check your saved places on this device.');
+  if(!next)return places;
+  if(next.remove){
+    const i=places.findIndex(p=>JSON.stringify(p)===JSON.stringify(next.remove));
+    if(i<0)throw Error('That place changed. Reopen the editor.');
+    places.splice(i,1);
+  }else{
+    const p=next.add;
+    if(!Array.isArray(p) || p.length!==4 || !Number.isFinite(p[0]) || Math.abs(p[0])>90 ||
+       !Number.isFinite(p[1]) || Math.abs(p[1])>180 || !Number.isInteger(p[2]) || p[2]<1 ||
+       p[2]>500 || typeof p[3]!=='string' || !p[3].trim())throw Error('Check the name, coordinates and radius.');
+    if(places.some(v=>v[3].toLowerCase()===p[3].trim().toLowerCase()))throw Error('Choose a different name or remove the old favorite first.');
+    places.push([...p.slice(0,3),p[3].trim()]);
+  }
+  fm.writeString(file,JSON.stringify(places));
+  return places;
+}
+async function editorChoices(){
+  let calendars=[];
+  try {calendars=[...new Set((await Calendar.forEvents()).map(c=>c.title))].sort();}catch(_){}
+  return {calendars,metrics:metricChoices(),tones:tones()};
+}
+function scannedID(raw){
+  const value=String(raw||'').trim();
+  if(!value)throw Error('No code received. Scan again or enter the ID.');
+  // Accept only a Calendar Alarms scanner URL. Never open scanned links.
+  if(!/^shortcuts:\/\/run-shortcut\?/i.test(value))throw Error('Scan a Calendar Alarms QR code.');
+  const params={};
+  for(const pair of value.slice(value.indexOf('?')+1).split('&')){
+    const [k,v]=pair.split('=');
+    if(!['name','input','text'].includes(k) || Object.hasOwn(params,k))throw Error('Check this QR code.');
+    params[k]=decodeURIComponent(String(v||'').replace(/\+/g,' '));
+  }
+  const id=params.input==='text' && params.text?params.text:params.input;
+  if(params.name!=='Calendar Alarms QR Scanner' || !/^[a-zA-Z0-9._~-]+$/.test(id||''))throw Error('Scan a Calendar Alarms QR code.');
+  return id;
+}
+async function editorDevice(msg){
+  switch(msg.tool){
+    case 'places':return {places:savedPlaces(msg.change)};
+    case 'location':{
+      Location.setAccuracyToBest();
+      const v=await Location.current();
+      return {lat:v.latitude,lon:v.longitude};
+    }
+    case 'scan':return {id:scannedID(await call(RECEIVER,'ca-qr-import-'+UUID.string().toLowerCase()))};
+    case 'share':case 'photos':{
+      if(typeof msg.png!=='string'||!msg.png.startsWith('iVBOR')||msg.png.length>2000000)throw Error('Reopen the code before sharing.');
+      const image=Image.fromData(Data.fromBase64String(msg.png));
+      if(msg.tool==='photos')await Photos.save(image);
+      else await ShareSheet.present([image]);
+      return {};
+    }
+    default:throw Error('Choose a tool again.');
+  }
+}
+
+
 async function alarmEditor(s,index) {
   const e=await target(s),{notes,...fields}=s,alarms=readBlock(notes).alarms;
   if(index===null)index=alarms.length;
   if(!Number.isInteger(index)||index<0||index>alarms.length)throw Error('Choose an alarm again.');
-  return {page:'event',index,tones:tones(),series:await seriesInfo(s),
+  return {page:'event',index,...await editorChoices(),series:await seriesInfo(s),
     event:{...fields,alarms,guests:!!e.attendees?.length}};
 }
 
@@ -499,6 +584,40 @@ label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;mi
 
 #msg:empty{display:none}#msg{position:sticky;top:var(--top);z-index:2;box-shadow:0 2px 15px #0002}
 .row button{color:var(--accent);font-size:15px} [hidden]{display:none!important}.dim{color:var(--sub)}
+.fire-preview{background:var(--pale);padding:15px 17px;border-radius:16px;display:grid;gap:3px;margin:12px 0 18px;color:var(--accent)}
+.fire-preview strong{font-size:30px;letter-spacing:-1px;line-height:1.15;font-variant-numeric:tabular-nums}
+.fire-preview span,.fold summary small{font-size:14px;overflow-wrap:anywhere}
+.fold{background:var(--paper);border-radius:15px;margin:8px 0;overflow:hidden}
+.fold>summary{cursor:pointer;position:relative;display:flex;align-items:center;gap:9px;list-style:none;min-height:56px;padding:12px 36px 12px 15px}
+.fold>summary::-webkit-details-marker{display:none}
+.fold>summary::after{content:"›";color:var(--accent);position:absolute;right:15px;font-size:24px}
+.fold[open]>summary::after{transform:rotate(90deg)}
+.fold>summary b{font-weight:580;flex-shrink:0;max-width:61%}
+.fold>summary small{text-align:right;margin:0 0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.fold>section{border-top:1px solid var(--hair);border-radius:0;margin:0}
+.fold h3{font-size:14px;color:var(--sub);padding:13px 15px 4px;margin:0}
+.minor{height:44px;min-width:44px;text-align:center;color:var(--accent);font-size:21px}
+.minor:disabled{opacity:.22}
+.compact,.action-line{display:flex;align-items:center;gap:0;padding-right:6px;border-top:1px solid var(--hair)}
+.action-line>.row{flex:1;min-width:0;padding-right:5px}
+.action-line .row b{font-size:16px}
+.value{padding:10px 15px;flex:1;min-width:0;overflow-wrap:anywhere}
+.remove-place{padding:0 15px;color:var(--red)}
+.guidance,.empty-row,.explain{font-size:14px;color:var(--sub);padding:10px 15px;margin:0;line-height:1.45}
+.explain summary{color:var(--accent);cursor:pointer;min-height:28px;padding:4px 0}
+.code{background:white;display:block;width:100%;max-width:360px;height:auto;margin:auto;image-rendering:pixelated}
+.code-name{display:block;text-align:center;overflow-wrap:anywhere;padding:12px 16px 18px}
+.search-input{margin:8px 0 12px;background:var(--paper);min-height:46px;padding-left:14px;border-radius:13px}
+.bar input[type=date]{width:100%;background:transparent;text-align:center;font-size:16px}
+.review .row small,.change span{white-space:pre-line}
+.change{padding:13px 15px;overflow-wrap:anywhere}
+.change+.change{border-top:1px solid var(--hair)}
+.change>div{display:grid;grid-template-columns:54px 1fr;gap:6px;font-size:15px;margin-top:6px}
+.change small{font-size:14px;margin:0}
+.change>div:last-child span{color:var(--accent);font-weight:560}
+.check-ok,.sync .updated{color:#086c43}
+@media(prefers-color-scheme:dark){.check-ok,.sync .updated{color:#6adfa8}}
+@media(max-width:355px){.fold>summary b{font-size:16px}.row{gap:7px}.fold>summary{padding-left:13px}}
 </style></head><body><main><div role="status" id="msg"></div><div id="page"></div></main></body></html>`;
 function draw(data){
   const page=document.getElementById('page'), message=document.getElementById('msg');
@@ -532,9 +651,313 @@ function draw(data){
     if(sent)return;
     sent=true;if(label)toast(label);
     page.inert=true;
-    completion(JSON.stringify(payload));
+    (window.caPost||completion)(JSON.stringify(payload));
   };
   page.inert=false;
+  // Utilities run in Scriptable while the WebView keeps the unsaved form.
+  // Rebind completion for each evaluateJavaScript call, even after cancellation.
+  function ask(request,accept){
+    if(sent)return;
+    window.caResume=reply=>{
+      sent=false;
+      page.inert=false;
+      toast();
+      try{
+        if(reply.error)throw Error(reply.error);
+        accept(reply);
+      }catch(e){toast(e.message||String(e),true);}
+    };
+    send({op:'tool',...request});
+  }
+  function keepPosition(fn){
+    const y=window.scrollY;
+    return (...args)=>{fn(...args);window.scrollTo(0,y);};
+  }
+  function picker(title,back,entries,select,create,custom){
+    head(title,'Alarm',back);
+    const query=el('input',page,null,'search-input');
+    query.type='search';query.placeholder='Search';query.setAttribute('aria-label','Search '+title);
+    const list=section();
+    const paint=()=>{
+      list.replaceChildren();
+      const q=query.value?.toLowerCase().trim()||'';
+      let shown=false;
+      for(const item of entries){
+        if(q && !(item.name+' '+(item.detail||'')).toLowerCase().includes(q))continue;
+        shown=true;
+        const b=row(list,item.name,item.detail,item.issue?null:()=>select(item));
+        if(item.issue)el('small',b,item.issue);
+      }
+      if(!shown)el('p',list,q?'No matches':'No choices available.','empty-row');
+    };
+    query.oninput=paint;
+    paint();
+    if(create)create();
+    if(custom){
+      const line=section();
+      const entry=field(line,custom.label,'',()=>{});
+      entry.placeholder=custom.hint;entry.autocapitalize='none';entry.spellcheck=false;
+      button(page,'Add',()=>{
+        const id=entry.value.trim();
+        if(!id)throw Error('Enter a value first.');
+        select({id,name:id});
+      },'secondary');
+    }
+  }
+  function eventPicker(day,back,select){
+    const load=day=>ask({tool:'events',day},result=>{
+      head('Choose Event','Add Alarm',back);
+      const bar=el('section',page,null,'bar');
+      button(bar,'‹',()=>load(shift(day,-1)),'arrow').setAttribute('aria-label','Previous day');
+      const input=el('input',bar);input.type='date';input.value=day;input.setAttribute('aria-label','Event date');
+      input.onchange=()=>{if(input.value)load(input.value);};
+      button(bar,'›',()=>load(shift(day,1)),'arrow').setAttribute('aria-label','Next day');
+      const query=el('input',page,null,'search-input');
+      query.type='search';query.placeholder='Search this date';query.setAttribute('aria-label','Search this date');
+      const box=section();
+      const paint=()=>{
+        box.replaceChildren();
+        const q=(query.value||'').trim().toLowerCase();
+        const items=result.items.filter(e=>(e.title+' '+e.calendar).toLowerCase().includes(q));
+        for(const e of items)row(box,e.title,time(e)+(e.issue?' · '+e.issue:''),e.issue?null:()=>ask({tool:'choose',id:e.id},select));
+        if(!items.length)el('p',box,q?'No matches':'No events on this date.','empty-row');
+      };
+      query.oninput=paint;paint();
+      button(page,'New Event',()=>ask({tool:'create',day},result=>{if(!result.cancelled)select(result); }),'primary');
+    });
+    load(day);
+  }
+  const activeTasks=a=>a.taskLoopEnabled??!!a.taskIDs?.length;
+  const checkFirst=a=>a.checkTasksFirstTime??!(a.ignoreTaskCheckFirstTime||a.alwaysRunAlarmOnce);
+  const activeRules=a=>a.contextEnabled??!!(a.conflictingCalendars?.length||a.silenceIfDriving==='ON'||(a.locationMode&&a.locationMode!=='off'));
+  const activeQR=a=>a.qrEnabled??!!a.qrCodeID;
+  const ids=(o,k)=>Array.isArray(o[k])?o[k]:[];
+  const metricName=id=>data.metrics?.find(m=>m.id===id)?.name||id;
+  function choices(box,o,key,metric,redraw){
+    const values=ids(o,key);
+    for(const [i,id] of values.entries()){
+      const name=metric?metricName(id):id;
+      const line=el('div',box,null,'compact');
+      const text=el('span',line,name,'value');
+      if(name!==id)el('small',text,id);
+      button(line,'−',keepPosition(()=>{o[key]=values.filter((_,j)=>j!==i);redraw();}),'minor').setAttribute('aria-label','Remove '+name);
+    }
+    const more=metric?'Add Metric':'Add Calendar';
+    row(box,more,'',()=>{
+      const done=keepPosition(redraw);
+      const all=metric?(data.metrics||[]).map(m=>({...m,detail:m.id})):(data.calendars||[]).map(name=>({id:name,name}));
+      picker(more,done,all.filter(m=>!values.includes(m.id)),m=>{
+        if(values.includes(m.id))throw Error('Already selected.');
+        o[key]=[...values,m.id];done();
+      },metric&&!all.length?()=>tip('Sync OpenHabits to choose by name, or enter a metric ID.'):null,
+        metric?{label:'Metric ID',hint:'floss_time'}:{label:'Calendar name',hint:'Work'});
+    },'+');
+  }
+  function detail(box,text,label='How it works'){
+    const d=el('details',box,null,'explain');
+    el('summary',d,label);el('p',d,text);
+  }
+  function followExplanation(a){
+    const max=a.maxReschedules??1;
+    if(+max===0)return 'No follow-ups. Only the original alarm will run.';
+    const parts=['Up to '+max+(+max===1?' follow-up':' follow-ups')+' after the original alarm.'];
+    if(activeTasks(a))parts.push('Check unfinished tasks every '+(a.taskLoopMin??30)+' min.');
+    if(activeRules(a)){
+      const step=Number(a.rescheduleIntervalMinutes??10);
+      parts.push(a.rescheduleMode==='fixed'?'Retry blocked alarms every '+step+' min.':
+        a.rescheduleMode==='smart'?(step?'Allow at least '+step+' min between retries. Use a later estimated time when available.':'Retry only when a time can be estimated.'):'Keep the existing retry timing.');
+    }
+    if(a.rescheduleMode)parts.push('Stop after '+(a.rescheduleWindowMinutes??120)+' min from the original alarm.');
+    return parts.join(' ');
+  }
+
+  // Offline QR byte mode for the ASCII scanner URL. Versions 6-L and 10-L
+  // share 18 correction symbols per block. No CDN sees the QR ID or Notes.
+  function qrMatrix(url){
+    if(!/^[\x20-\x7e]+$/.test(url)||url.length>271)throw Error('Use a shorter QR code ID to show this code.');
+    const small=url.length<=134, size=small?41:57, blocks=small?[68,68]:[68,68,69,69];
+    const bits=[],put=(v,count)=>{for(let i=count-1;i>=0;i--)bits.push((v>>>i)&1);};
+    put(4,4);put(url.length,small?8:16);
+    for(const c of url)put(c.charCodeAt(0),8);
+    put(0,4);
+    while(bits.length%8)bits.push(0);
+    const words=[];
+    for(let i=0;i<bits.length;i+=8)words.push(bits.slice(i,i+8).reduce((a,b)=>2*a+b,0));
+    const capacity=blocks.reduce((x,y)=>x+y);
+    for(let pad=0;words.length<capacity;pad++)words.push(pad%2?17:236);
+    function multiply(a,b){
+      let value=0;
+      for(;b;b>>=1){
+        if(b&1)value^=a;
+        a=a&128?(a<<1)^0x11d:a<<1;
+      }
+      return value;
+    }
+    let gen=[1],power=1;
+    for(let k=0;k<18;k++){
+      gen.push(0);
+      for(let i=k+1;i>0;i--)gen[i]^=multiply(gen[i-1],power);
+      power=multiply(power,2);
+    }
+    const data=blocks.map(n=>words.splice(0,n));
+    const parity=data.map(chunk=>{
+      const p=Array(18).fill(0);
+      for(const b of chunk){
+        const x=p.shift()^b;p.push(0);
+        for(let j=0;j<18;j++)p[j]^=multiply(gen[j+1],x);
+      }
+      return p;
+    });
+    bits.length=0;
+    for(const rows of [data,parity])for(let i=0;i<rows[rows.length-1].length;i++)
+      for(const r of rows)if(i<r.length)put(r[i],8);
+    const grid=Array.from({length:size},()=>Array(size).fill(null));
+    function square(x,y,r){
+      for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){
+        const d=Math.max(Math.abs(i),Math.abs(j));
+        if(grid[y+j] && x+i>=0 && x+i<size)grid[y+j][x+i]=r===4?d!==4&&d!==2:d!==1;
+      }
+    }
+    square(3,3,4);square(size-4,3,4);square(3,size-4,4);
+    const centers=small?[6,34]:[6,28,50];
+    for(const y of centers)for(const x of centers)if(grid[y][x]===null)square(x,y,2);
+    for(let i=8;i<size-8;i++)if(grid[6][i]===null)grid[6][i]=grid[i][6]=i%2===0;
+    if(!small)for(let i=0;i<18;i++){
+      const u=size-11+i%3,v=Math.floor(i/3);
+      grid[u][v]=grid[v][u]=!!(0x0a4d3&(1<<i)); // Version 10.
+    }
+    // Format L, mask 0.
+    for(let i=0;i<15;i++){
+      const b=!!(0x77c4&(1<<i));
+      grid[i<6?i:i<8?i+1:size-15+i][8]=b;
+      grid[8][i<8?size-1-i:i===8?7:14-i]=b;
+    }
+    grid[size-8][8]=true;
+    let up=true,n=0;
+    for(let x=size-1;x>=1;x-=2){
+      if(x===6)x--;
+      for(let j=0;j<size;j++){
+        const y=up?size-1-j:j;
+        for(const c of [x,x-1])if(grid[y][c]===null)grid[y][c]=!!((bits[n++]||0)^((y+c)%2===0));
+      }
+      up=!up;
+    }
+    return grid;
+  }
+  function qrPreview(id,back){
+    if(!/^[a-zA-Z0-9._~-]+$/.test(id||''))throw Error('Check your QR code ID.');
+    const grid=qrMatrix('shortcuts://run-shortcut?name=Calendar%20Alarms%20QR%20Scanner&input='+encodeURIComponent(id));
+    head('QR Code','Alarm',back);
+    const box=section(),c=el('canvas',box,null,'code'),n=16;
+    c.width=c.height=(grid.length+8)*n;
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#000';
+    grid.forEach((r,y)=>r.forEach((v,x)=>{if(v)ctx.fillRect((x+4)*n,(y+4)*n,n,n);}));
+    el('strong',box,id,'code-name');
+    tip('Print this code or display it on another device. Scanning dismisses active alarms that share this ID.');
+    const sendPNG=tool=>ask({tool,png:c.toDataURL('image/png').split(',')[1]},()=>{
+      if(tool==='photos')toast('Saved to Photos.');
+    });
+    button(page,'Share or Print',()=>sendPNG('share'),'primary');
+    button(page,'Save to Photos',()=>sendPNG('photos'),'secondary');
+  }
+  function generateID(name){
+    const prefix=(name||'alarm').toLowerCase().replace(/[^a-z0-9]+/g,'-').slice(0,24).replace(/^-|-$/g,'')||'alarm';
+    const tail=typeof crypto!=='undefined'&&crypto.getRandomValues?crypto.getRandomValues(new Uint32Array(1))[0]:Math.floor(Math.random()*4294967296);
+    return prefix+'-'+tail.toString(16).padStart(8,'0');
+  }
+
+  function locationRows(box,a,redraw){
+    const list=ids(a,'locations');
+    const describe=p=>p[0]+', '+p[1]+' · '+(p[2]??a.radiusMeters??50)+' m';
+    const change=(i,done,source)=>{
+      const point=source?[...source]:['','',a.radiusMeters??50,''];
+      point[2]??=a.radiusMeters??50;
+      const existing=i<list.length;
+      function form(){
+        head(existing?'Edit Location':'Add Location','Alarm',done);
+        const card=section();
+        const input=(label,n,type)=>field(card,label,point[n],v=>point[n]=v,type);
+        input('Name',3,'text').placeholder='Home';
+        row(card,'Use Current Location','Only when you tap here',()=>ask({tool:'location'},pos=>{
+          point[0]=pos.lat;point[1]=pos.lon;form();
+        }));
+        for(const [key,n] of [['Latitude',0],['Longitude',1]]){
+          const x=input(key,n,'number');x.step='any';x.inputMode='decimal';
+        }
+        input('Radius (m)',2,'number');
+        tip('Use a radius from 1 to 500 meters. Coordinates and any name you enter are saved in the event’s Notes, visible to people who can read the event.');
+        function checked(){
+          const [lat,lon,r,name]=point;
+          if(!Number.isFinite(lat)||Math.abs(lat)>90||!Number.isFinite(lon)||Math.abs(lon)>180||
+            !Number.isInteger(r)||r<1||r>500)throw Error('Enter valid coordinates and a radius of 1–500 m.');
+          const p=[lat,lon,r];
+          if(name?.trim())p.push(name.trim());
+          return p;
+        }
+        button(page,'Done',()=>{
+          const v=checked(),values=list.slice();values[i]=v;a.locations=values;done();
+        },'primary');
+        button(page,'Save as Favorite on This Device',()=>{
+          const add=checked();
+          if(!add[3])throw Error('Give this favorite a name.');
+          ask({tool:'places',change:{add}},()=>toast('Saved on this device. Tap Done to use it in this alarm.'));
+        },'secondary');
+        if(existing)button(page,'Remove from Alarm',()=>{a.locations=list.filter((_,j)=>j!==i);done();},'danger');
+      }
+      form();
+    };
+    list.forEach((p,i)=>row(box,p[3]||'Location '+(i+1),describe(p),()=>change(i,keepPosition(redraw),p)));
+    row(box,'Add Location','',()=>change(list.length,keepPosition(redraw)),'+');
+    row(box,'Saved Locations','On this device',()=>{
+      const done=keepPosition(redraw);
+      function show({places}){
+        head('Saved Locations','Alarm',done);
+        tip('Select a favorite to copy its coordinates. Removing a favorite leaves existing alarms unchanged.');
+        if(!places.length)tip('Choose Add Location to save your first favorite.');
+        for(const p of places){
+          const line=section();
+          row(line,p[3],describe(p),()=>change(list.length,done,p));
+          button(line,'Remove Favorite',()=>ask({tool:'places',change:{remove:p}},show),'back remove-place');
+        }
+      }
+      ask({tool:'places'},show);
+    });
+  }
+
+  // A one-row control per action keeps editing usable with touch and VoiceOver.
+  function orderedActions(box,a,key,singular,refresh){
+    const src=a[key]??a[singular]??[],items=Array.isArray(src)?src:[src];
+    function redraw(){
+      a[key]=items;delete a[singular];refresh();
+    }
+    const move=(i,j)=>{
+      if(j<0||j>=items.length||i===j)return;
+      items.splice(j,0,items.splice(i,1)[0]);keepPosition(redraw)();
+    };
+    items.forEach((entry,i)=>{
+      const line=el('div',box,null,'action-line');
+      const title=actionLabel(entry);
+      row(line,title,'',()=>{
+        const cancel=keepPosition(refresh);
+        const save=keepPosition(value=>{
+          if(value)items[i]=value;else items.splice(i,1);
+          redraw();
+        });
+        actionEditor(entry,save,cancel);
+      });
+      if(items.length>1){
+        for(const [glyph,d,what] of [['↑',-1,'up'],['↓',1,'down']]){
+          const b=button(line,glyph,()=>move(i,i+d),'minor');
+          b.disabled=i+d<0||i+d>=items.length;
+          b.setAttribute('aria-label','Move '+title+' '+what);
+        }
+      }
+    });
+    row(box,key==='qrShortcutsOnScan'?'Add a scan action':'Add an action','',()=>actionEditor(null,keepPosition(x=>{items.push(x);redraw();}),keepPosition(refresh)),'+');
+  }
+
+
   function head(title,back,fn,detail){
     reset();
     if(back)button(page,'‹ Back',fn,'back').setAttribute('aria-label','Back to '+back);
@@ -652,17 +1075,13 @@ function draw(data){
       button(tools,'Cancel',()=>move({search:false,query:''}));
       if(nav.y===0 && !nav.query)input.focus?.();
     }
-    if(nav.picking || nav.origin){
+    if(nav.origin){
       const line=el('div',page,null,'turn');
-      if(nav.origin)button(line,'‹ Back',()=>move({...nav.origin,origin:null}));
-      else{
-        el('small',line,'Tap ＋ beside an event to add an alarm.');
-        button(line,'Cancel',()=>move({tab:'alarms',picking:false}));
-      }
+      button(line,'‹ Back',()=>move({...nav.origin,origin:null}));
     }
     const container=el('div',page,null,'shelf');
     const newEvent=()=>browse('new');
-    const add=()=>move({tab:'events',picking:true,query:'',search:false});
+    const add=()=>browse('compose');
     const foot=el('div',page,null,'foot');
     const action=isEvents?'New Event':'Add Alarm';
     el('span',icon(button(foot,null,isEvents?newEvent:add,'primary'),'plus',action),action);
@@ -690,7 +1109,7 @@ function draw(data){
       if(a.followUp)extra.push('Follow-up');
       if(a.off)extra.push('Off');
       else if(a.skipped)extra.push('Skipped during Sleep');
-      else if(a.silent)extra.push('Silent');
+      else if(a.silent)extra.push('Auto-dismiss');
       if(next)extra.unshift('Next alarm');
       if(e.issue)extra.push(e.issue);
       const b=button(group,null,()=>browse('alarm',{id:e.id,index:a.index}),
@@ -795,8 +1214,12 @@ function draw(data){
         if(q)el('p',box,'Try a different search or date.');
         else if(!isEvents){
           el('p',box,first?'Connect an alarm to an event. Move the event and its alarms move with it.':'Choose a calendar event or create one on this date.');
-          button(box,'Choose an Existing Event',add,'primary');
+          button(box,'Choose an Existing Event',()=>browse('compose',{pickFirst:true}),'primary');
           button(box,'New Event',newEvent,'secondary');
+          if(first){
+            el('p',box,'Alarms are stored in the event’s Notes. Leave the alarm settings there when editing in Calendar.');
+            button(box,'Setup checklist',()=>browse('settings',{setup:true}),'back');
+          }
           foot.hidden=true;
         }else el('p',box,'Create an event to add an alarm.');
       }
@@ -812,6 +1235,23 @@ function draw(data){
     data.notice='';
   }
 
+  function setup(){
+    head('Setup checklist','Settings',prefs);
+    const steps=section();
+    const check=(ok,name,description)=>{
+      const b=row(steps,(ok?'✓ ':'')+name,description);
+      if(ok)b.className+=' check-ok';
+    };
+    check(true,'Scriptable and Calendar','The menu is running and your calendar list is available.');
+    check(stamp.last&&!stamp.issue&&!stamp.stale,'Sync with Clock',stamp.issue||last);
+    check(stamp.configured===true,'First alarm','Choose Events and tap ＋ beside an event. Check the time in Clock.');
+    row(steps,'Check your shortcuts','Install the full set in the setup guide, including CA Wake Times and the QR Scanner.');
+    row(steps,'Test your automations','Move a private test event in Calendar and close Calendar. Confirm the alarm moves in Clock. Only your device can confirm the automation ran.');
+    tip('Alarm settings live in the event’s Notes. Keep the configuration block intact. Other people who can read this event can also see the settings.');
+    button(page,'Setup Guide',()=>send({op:'guide'}),'primary');
+    button(page,'Optional advanced demo',()=>send({op:'demo'}),'secondary');
+    tip('Try automatic actions and QR dismissal with the sample configuration. A second screen or printout helps with the QR example.');
+  }
   function help(){
     head('Troubleshooting','Settings',prefs);
     const s=section('On this device');
@@ -831,6 +1271,7 @@ function draw(data){
   function prefs(){
     head('Settings','Calendar Alarms',goHome);
     const links=section();
+    row(links,'Setup checklist','First alarm and optional demo',setup);
     row(links,'Troubleshooting','Sync status and setup checks',help);
     row(links,'Setup Guide','',()=>send({op:'guide'}));
     row(links,'Online Alarm Editor','',()=>send({op:'editor'}));
@@ -855,123 +1296,169 @@ function draw(data){
       (n===0?'At ':Math.abs(n)+' min '+(n<0?'before ':'after '))+'event '+(a.reference||'start');
   }
   let original;
+  const panels=new Set();
+  function panel(key,title,summary){
+    const d=el('details',page,null,'fold');
+    const header=el('summary',d);
+    el('b',header,title);
+    el('small',header,summary);
+    d.open=panels.has(key);
+    d.ontoggle=()=>{if(d.isConnected!==false){if(d.open)panels.add(key);else panels.delete(key);}};
+    return el('section',d);
+  }
   function openAlarm(){
     const e=data.event,i=data.index;
-    edit(i,i===e.alarms.length?{alarmName:e.title,status:'ON',reference:'start',offsetMin:0,
+    edit(i,!e||i===e.alarms.length?{alarmName:e?.title||'',status:'ON',reference:'start',offsetMin:0,
       qrEnabled:false,taskLoopEnabled:false,contextEnabled:false}:copy(e.alarms[i]));
   }
   function edit(index,a){
-    const e=data.event, existing=index<e.alarms.length;
+    const e=data.event,existing=e && index<e.alarms.length;
     if(!original)original=JSON.stringify(a);
     const refresh=()=>edit(index,a);
     head(existing?'Edit Alarm':'Add Alarm','Calendar Alarms',goHome);
     if(data.created)tip('Event saved. You can add an alarm now or leave it in Calendar without one.');
+    if(data.duplicate)tip('Editing a new copy. It keeps the same actions and QR code unless you change them.');
     const parent=section();
     parent.className='parent';
-    row(parent,e.title,time(e),()=>{
-      const changed=JSON.stringify(a)!==original;
-      if(changed){
-        if(parent.children.length>1)return;
-        row(parent,'Discard changes and show event','',()=>send({op:'parent'}));
-      }else send({op:'parent'});
-    });
+    if(existing){
+      row(parent,e.title,time(e),()=>{
+        if(JSON.stringify(a)!==original){
+          if(parent.children.length===1)row(parent,'Discard changes and show event','',()=>send({op:'parent'}));
+        }else send({op:'parent'});
+      });
+    }else{
+      const choose=()=>eventPicker(data.day||local(e?.start||Date.now()),keepPosition(refresh),result=>{
+        if(!a.alarmName||a.alarmName===e?.title)a.alarmName=result.event.title;
+        data.created=false;Object.assign(data,result);
+        edit(result.index,a);
+      });
+      row(parent,e?.title||'Choose an event',e?time(e):'Calendar event · Required',choose);
+      if(data.pickFirst){delete data.pickFirst;choose();}
+    }
     const basic=section();
     const bind=(box,label,key,type='text',fallback='',redraw)=>field(box,label,a[key]??fallback,v=>a[key]=v,type,redraw);
     const num=(box,label,key,initial)=>bind(box,label,key,'number',initial);
     const flag=(box,l,key,init=false,rebuild=false)=>toggle(box,l,a[key]??init,v=>a[key]=v,rebuild?refresh:null);
-    toggle(basic,'Enabled',String(a.status||'ON').toUpperCase()!=='OFF',v=>a.status=v?'ON':'OFF');
-    bind(basic,'Alarm name','alarmName');
+    toggle(basic,'Enabled',String(a.status||'ON').toUpperCase()==='ON',v=>a.status=v?'ON':'OFF');
+    bind(basic,'Alarm name','alarmName').placeholder='Defaults to event title';
     const timing=section('Timing');
     bind(timing,'Relative to','reference',[['start','Event start'],['end','Event end']],'start',refresh);
     const offset=minutes(a.offsetMin);
     const dir=field(timing,'When',offset<0?'before':offset>0?'after':'at',v=>{
       a.offsetMin=v==='at'?0:(v==='before'?-1:1)*(Math.abs(offset)||10);
     },[['before','Before'],['at','At the time'],['after','After']],refresh);
-    const preview=()=>date(ring())+' at '+clock(ring());
-    function ring(){return new Date(+(new Date(e[a.reference==='end'?'end':'start']))+minutes(a.offsetMin)*60000);}
     if(offset!==0)field(timing,'Minutes',Math.abs(offset),v=>{
       a.offsetMin=v===''?'':Math.abs(v)*(dir.value==='before'?-1:1);
-      summary.textContent=preview();
+      preview();
     },'number');
-    const summary=el('div',page,preview(),'note');
-    flag(timing,'Run silently','silenceAlarm');
-    const qr=section('QR dismissal');
-    flag(qr,'Require a scan','qrEnabled',!!a.qrCodeID,true);
-    if(a.qrEnabled??!!a.qrCodeID){
-      bind(qr,'QR code ID','qrCodeID');
-      const defaultTone=a.qrSoundPath||'marimba.mp3';
-      const choices=[...new Set(data.tones.concat(defaultTone))];
-      field(qr,'Alarm tone',defaultTone,x=>a.qrSoundPath=x,choices);
-      num(qr,'Volume (%)','qrVol',40);
-      tip('Use the ID printed on your existing Calendar Alarms QR code. A scan ends the QR prompt. Task checks are independent.');
+    const card=el('div',page,null,'fire-preview');
+    function preview(){
+      card.replaceChildren();
+      if(!e)return el('span',card,'Choose an event to see the alarm time.');
+      if(a.offsetMin==='')return el('span',card,'Enter the number of minutes.');
+      const d=new Date(Date.parse(a.reference==='end'?e.end:e.start)+minutes(a.offsetMin)*60000);
+      el('strong',card,clock(d));el('span',card,date(d)+' · '+when(a));
     }
-    const task=section('OpenHabits tasks');
-    flag(task,'Repeat until complete','taskLoopEnabled',!!a.taskIDs?.length,true);
-    if(a.taskLoopEnabled??!!a.taskIDs?.length){
-      field(task,'Metric IDs',(a.taskIDs||[]).join(', '),v=>a.taskIDs=csv(v));
-      num(task,'Check every (min)','taskLoopMin',30);
-      flag(task,'Check at first alarm','checkTasksFirstTime',true);
-      tip('Separate metric IDs with commas. All must be complete to stop the checks.');
-    }
-    const con=section('Conditions');
-    const hasContext=!!(a.conflictingCalendars?.length || a.silenceIfDriving==='ON' || (a.locationMode&&a.locationMode!=='off'));
-    flag(con,'Check before ringing','contextEnabled',hasContext,true);
-    if(a.contextEnabled??hasContext){
-      toggle(con,'Skip while driving',a.silenceIfDriving==='ON',v=>a.silenceIfDriving=v?'ON':'OFF');
-      field(con,'Avoid events on these calendars',(a.conflictingCalendars||[]).join('\n'),v=>a.conflictingCalendars=lines(v),'area');
-      tip('Enter one calendar name per line.');
-      bind(con,'Location rule','locationMode',[['off','Off'],['whitelist','Only inside'],['blacklist','Outside']],'off',refresh);
-      if(a.locationMode && a.locationMode!=='off'){
-        field(con,'Locations',(a.locations||[]).map(x=>x.join(', ')).join('\n'),v=>a.locations=lines(v).map(x=>x.split(',').map(n=>n.trim()?Number(n):NaN)),'area');
-        tip('Use one location per line. Enter latitude, longitude and radius in meters, separated by commas.');
+    preview();
+    const qrOn=activeQR(a), rulesOn=activeRules(a),tasksOn=activeTasks(a);
+    const qr=panel('qr','QR dismissal',qrOn?a.qrCodeID||'Choose a code':'Off');
+    toggle(qr,'Require a scan',qrOn,v=>{
+      a.qrEnabled=v;
+      if(v && !a.qrCodeID){
+        a.qrCodeID=generateID(a.alarmName||e?.title);
+        a.qrSoundPath ||= 'marimba.mp3';
       }
+    },refresh);
+    if(qrOn){
+      const id=bind(qr,'QR code ID','qrCodeID');
+      id.autocapitalize='none';id.spellcheck=false;
+      id.onchange=()=>{
+        id.value=a.qrCodeID=id.value.trim();
+        if(qr.parentElement)qr.parentElement.querySelector('small').textContent=a.qrCodeID||'Choose a code';
+      };
+      row(qr,'Show QR Code','Share, print or save',()=>qrPreview(a.qrCodeID,keepPosition(refresh)));
+      row(qr,'Scan Existing Code','Import an ID without running it',()=>ask({tool:'scan'},keepPosition(r=>{a.qrCodeID=r.id;refresh();})));
+      const defaultTone=a.qrSoundPath||'ringtone.mp3';
+      const options=[...new Set([defaultTone,...(data.tones||[])])];
+      field(qr,'Alarm tone',defaultTone,x=>a.qrSoundPath=x,options);
+      num(qr,'Volume (%)','qrVol',40);
+      detail(qr,'Print the code or show it on another device. A scan dismisses active alarms sharing the ID. Changing the ID requires a matching code. Task checks continue independently.','Using a QR code');
+      el('h3',qr,'After scanning');
+      orderedActions(qr,a,'qrShortcutsOnScan','qrShortcutOnScan',refresh);
     }
-    if((a.contextEnabled??hasContext)||(a.taskLoopEnabled??!!a.taskIDs?.length)){
-      const r=section('Follow-ups');
-      num(r,'Maximum follow-ups','maxReschedules',1);
+    const task=panel('tasks','OpenHabits tasks',tasksOn?(a.taskIDs||[]).map(metricName).join(', ')||'Choose metrics':'Off');
+    const enable=(key,v)=>{
+      a[key]=v;
+      if(v && !existing && !a.rescheduleMode){
+        a.rescheduleMode='smart';a.rescheduleIntervalMinutes=10;a.rescheduleWindowMinutes=120;a.maxReschedules=2;
+      }
+    };
+    toggle(task,'Repeat until complete',tasksOn,v=>enable('taskLoopEnabled',v),refresh);
+    if(tasksOn){
+      choices(task,a,'taskIDs',true,refresh);
+      num(task,'Check every (min)','taskLoopMin',30);
+      flag(task,'Check at first alarm','checkTasksFirstTime',checkFirst(a));
+      detail(task,'All selected metrics must be complete to stop task checks. The follow-up limit also applies. Sync OpenHabits to refresh metric names.','When do checks stop?');
+    }
+    const ruleSummary=[a.silenceIfDriving==='ON'?'Driving':'',...(a.conflictingCalendars||[]),
+      ...(a.locationMode&&a.locationMode!=='off'?(a.locations||[]).map(p=>p[3]||'Location'):[])].filter(Boolean);
+    const con=panel('rules','Conditions',rulesOn?ruleSummary.join(', ')||'No rules':'Off');
+    toggle(con,'Check before ringing',rulesOn,v=>enable('contextEnabled',v),refresh);
+    if(rulesOn){
+      toggle(con,'Skip while driving',a.silenceIfDriving==='ON',v=>a.silenceIfDriving=v?'ON':'OFF',refresh);
+      el('h3',con,'Avoid events on these calendars');
+      choices(con,a,'conflictingCalendars',false,refresh);
+      bind(con,'Location rule','locationMode',[['off','Off'],['whitelist','Only inside'],['blacklist','Outside']],'off',refresh);
+      if(a.locationMode && a.locationMode!=='off')locationRows(con,a,refresh);
+      detail(con,'Driving Focus, busy calendars and location rules can postpone this alarm. Only inside accepts any listed place. Outside requires being away from all of them.','How conditions work');
+    }
+    if(rulesOn||tasksOn){
+      const r=panel('retry','Follow-ups','Up to '+(a.maxReschedules??1)+(a.rescheduleMode?' · '+(a.rescheduleWindowMinutes??120)+' min':''));
+      const update=()=>{explainer.textContent=followExplanation(a);};
+      const limit=num(r,'Maximum follow-ups','maxReschedules',1);
+      limit.onchange=keepPosition(refresh);
       const modes=[['smart','Smart'],['fixed','Fixed']];
       if(!a.rescheduleMode)modes.unshift(['','Keep existing']);
-      bind(r,'Rescheduling','rescheduleMode',modes,'',refresh);
+      field(r,'Timing',a.rescheduleMode||'',mode=>{
+        a.rescheduleMode=mode;
+        if(mode==='fixed' && +a.rescheduleIntervalMinutes===0)a.rescheduleIntervalMinutes=10;
+      },modes,refresh);
       if(a.rescheduleMode){
-        num(r,'Retry after (min)','rescheduleIntervalMinutes',10);
-        num(r,'Time window (min)','rescheduleWindowMinutes',120);
+        if(rulesOn)num(r,a.rescheduleMode==='smart'?'Minimum retry (min)':'Retry every (min)','rescheduleIntervalMinutes',10).onchange=update;
+        num(r,'Time window (min)','rescheduleWindowMinutes',120).onchange=keepPosition(refresh);
       }
+      const explainer=el('p',r,followExplanation(a),'guidance');
+      detail(r,'Tasks and conditions share the limit. The original alarm and QR retries do not count. Smart uses estimates such as the end of a meeting. Fixed retries at the selected interval.','Smart or fixed timing?');
     }
-    function actions(key,singular,label){
-      const items=a[key]??a[singular]??[];
-      const array=Array.isArray(items)?items:[items];
-      const box=section(label);
-      const update=()=>{a[key]=array;delete a[singular];refresh();};
-      array.forEach((item,k)=>{
-        row(box,actionLabel(item),'Edit or remove',()=>actionEditor(item,(replacement)=>{
-          if(replacement)array[k]=replacement;else array.splice(k,1);
-          update();
-        },refresh));
-        if(array.length>1){
-          const move=el('div',box,null,'row');
-          if(k)button(move,'Move up',()=>{array.splice(k-1,0,array.splice(k,1)[0]);update();});
-          if(k<array.length-1)button(move,'Move down',()=>{array.splice(k+1,0,array.splice(k,1)[0]);update();});
-        }
-      });
-      row(box,'Add an action','Built-in action or shortcut',()=>actionEditor(null,x=>{array.push(x);update();},refresh),'+');
-    }
-    actions('shortcutsOnTrigger','shortcutOnTrigger','When the alarm rings');
-    if(a.qrEnabled??!!a.qrCodeID)actions('qrShortcutsOnScan','qrShortcutOnScan','After scanning');
+    const count=actionList(a,'shortcutsOnTrigger','shortcutOnTrigger').length;
+    const act=panel('actions','Actions',(count?count+' action'+(count===1?'':'s'):'None')+(a.silenceAlarm?' · Auto-dismiss':''));
+    flag(act,'Automatically dismiss the Clock alarm','silenceAlarm',false,true);
+    if(a.silenceAlarm)el('p',act,'Clock may ring briefly. Actions still run and QR alarms still require a scan.','guidance');
+    el('h3',act,'When the alarm rings');
+    orderedActions(act,a,'shortcutsOnTrigger','shortcutOnTrigger',refresh);
+    detail(act,'Actions run in the order shown. Use the arrows to change their order. Add actions that need a successful scan in QR dismissal.','When do actions run?');
     button(page,'Review Changes',()=>{
+      if(!e)throw Error('Choose a calendar event first.');
+      if(!a.alarmName.trim()&&!existing)a.alarmName=e.title;
       if(a.offsetMin==='')throw Error('Enter a number of minutes.');
-      if(a.qrEnabled && !a.qrSoundPath)a.qrSoundPath='marimba.mp3';
-      if(a.taskLoopEnabled && a.taskLoopMin==null)a.taskLoopMin=30;
-      if(a.locations && !a.locations.every(x=>Array.isArray(x) && x.length>=2 && x.length<=3 &&
-        x.every(Number.isFinite) && Math.abs(x[0])<=90 && Math.abs(x[1])<=180 &&
-        (x.length<3 || (x[2]>=1 && x[2]<=500))))throw Error('Check the location coordinates and radius.');
+      if(activeTasks(a) && a.taskLoopMin==null)a.taskLoopMin=30;
       validateAlarm(a);
-      confirmEdit(index,a,refresh);
+      confirmEdit(index,a,keepPosition(refresh));
     },'primary');
-    if(existing)button(page,'Remove Alarm',()=>confirmEdit(index,null,refresh),'danger');
+    if(existing){
+      button(page,'Duplicate Alarm',()=>ask({tool:'copy'},result=>{
+        const clone=copy(a),names=e.alarms.map(item=>item.alarmName);
+        const base=clone.alarmName+' Copy';let n=2;clone.alarmName=base;
+        while(names.includes(clone.alarmName))clone.alarmName=base+' '+n++;
+        Object.assign(data,result,{duplicate:true});
+        original=null;panels.clear();edit(result.index,clone);
+      }),'secondary');
+      button(page,'Remove Alarm',()=>confirmEdit(index,null,keepPosition(refresh)),'danger');
+    }
     button(page,'Cancel',goHome,'back');
   }
+
   const lines=t=>t.split('\n').map(s=>s.trim()).filter(Boolean);
-  const csv=t=>t.split(',').map(s=>s.trim()).filter(Boolean);
   const kinds={notification:'Notification',timer:'Timer',focus:'Focus',display:'Display',open:'Open',
     openhabits_reminder:'OpenHabits reminder',audio:'Audio',cue:'Sound or vibration',custom:'Run Shortcut'};
   function payload(entry){
@@ -982,10 +1469,81 @@ function draw(data){
       }catch(_){}
     }
   }
+  function actionList(a,key,single){
+    const src=a[key]??a[single]??[];
+    return Array.isArray(src)?src:[src];
+  }
   function actionLabel(item){
     const p=payload(item);
-    return p?kinds[p.action]+(p.message?' · '+p.message:p.operation?' · '+p.operation.replace(/_/g,' '):''):item.name;
+    if(!p)return item.name||'Shortcut';
+    switch(p.action){
+      case 'timer':return p.operation==='cancel'?'Cancel timer':'Start timer · '+p.minutes+' min';
+      case 'audio':return p.operation==='volume'?'Set volume · '+p.volume+'%':'Silent mode · '+p.state;
+      case 'cue':return p.operation==='haptic'?'Vibrate':'Play '+p.file;
+      case 'focus':return p.name+' · '+p.state;
+      case 'display':return p.operation==='brightness'?'Brightness · '+p.brightness+'%':p.operation==='appearance'?'Appearance · '+p.mode:'Color filters · '+p.state;
+      case 'open':return 'Open · '+(p.appName||p.url||p.operation.replace(/_/g,' '));
+      case 'notification':return [p.mode==='speak'?'Speak':'Notify',p.title,p.message].filter(Boolean).join(' · ');
+      case 'openhabits_reminder':return 'Remind · '+(p.metricIDs||[]).map(metricName).join(', ');
+      default:return kinds[p.action];
+    }
   }
+  function reviewFields(a){
+    const e=data.event;
+    const fire=new Date(Date.parse(a.reference==='end'?e.end:e.start)+minutes(a.offsetMin)*60000);
+    const describe=list=>list.map((v,i)=> (i+1)+'. '+actionLabel(v)).join('\n')||'None';
+    const qr=activeQR(a),tasks=activeTasks(a),rules=activeRules(a);
+    const outcome={
+      'Alarm name':a.alarmName,
+      'Status':String(a.status||'ON').toUpperCase()==='OFF'?'Off':'On',
+      'Alarm time':date(fire)+' · '+clock(fire)+' · '+when(a),
+      'QR dismissal':qr?a.qrCodeID:'Off',
+      'OpenHabits tasks':tasks?(a.taskIDs||[]).map(metricName).join(', '):'Off',
+      'Conditions':rules?'On':'Off',
+      'Auto-dismiss':a.silenceAlarm?'On':'Off',
+      'Actions':describe(actionList(a,'shortcutsOnTrigger','shortcutOnTrigger'))
+    };
+    if(qr){
+      outcome['QR tone']=(a.qrSoundPath||'ringtone.mp3')+' · '+(a.qrVol??40)+'%';
+      outcome['After scanning']=describe(actionList(a,'qrShortcutsOnScan','qrShortcutOnScan'));
+    }
+    if(tasks)outcome['Task checks']=(checkFirst(a)?'At first alarm':'After first alarm')+' · Every '+(a.taskLoopMin??30)+' min';
+    if(rules){
+      outcome['Driving Focus']=a.silenceIfDriving==='ON'?'Skip':'Allow';
+      outcome['Calendars to avoid']=(a.conflictingCalendars||[]).join(', ')||'None';
+      outcome['Location rule']=({whitelist:'Only inside',blacklist:'Outside'})[a.locationMode]||'Off';
+      if(a.locationMode && a.locationMode!=='off')outcome['Locations']=(a.locations||[]).map(p=>
+        [p[3],p[0]+', '+p[1],(p[2]??a.radiusMeters??50)+' m'].filter(Boolean).join(' · ')).join('\n');
+    }
+    if(tasks||rules)outcome['Follow-ups']=followExplanation(a);
+    return outcome;
+  }
+  function changes(card,before,after){
+    const old=before?reviewFields(before):{},next=after?reviewFields(after):{};
+    let count=0;
+    for(const k of new Set([...Object.keys(old),...Object.keys(next)])){
+      if(old[k]===next[k])continue;
+      if(!before && k!=='Status' && ['Off','None'].includes(next[k]))continue;
+      if(before&&after){
+        const line=el('div',card,null,'change');
+        el('b',line,k);
+        for(const [title,value] of [['Before',old[k]],['After',next[k]]]){
+          const group=el('div',line);
+          el('small',group,title);el('span',group,value||'—');
+        }
+      }else row(card,k,next[k]||old[k]);
+      count++;
+    }
+    if(before&&after){
+      for(const [key,single,label] of [['shortcutsOnTrigger','shortcutOnTrigger','Actions'],['qrShortcutsOnScan','qrShortcutOnScan','After scanning']]){
+        if(old[label]===next[label] && JSON.stringify(actionList(before,key,single))!==JSON.stringify(actionList(after,key,single))){
+          row(card,label,'Action settings or inputs changed');count++;
+        }
+      }
+      if(!count && JSON.stringify(before)!==JSON.stringify(after))row(card,'Settings','Saved options changed. Alarm time is unchanged.');
+    }
+  }
+
   function actionEditor(original,done,back){
     const entry=copy(original||{name:'',input:[]});
     const initial=payload(entry);
@@ -1010,7 +1568,7 @@ function draw(data){
         case 'notification':case 'openhabits_reminder':
           if(p.action==='notification'){
             input('Title','title','');input('Message','message','','area');
-          }else field(box,'Metric IDs',(p.metricIDs||[]).join(', '),v=>p.metricIDs=csv(v));
+          }else choices(box,p,'metricIDs',true,form);
           input('Delivery','mode','show',['show','speak','both'],true);
           if(p.mode!=='show')input('Speech volume (%)','speechVolume',50,'number');
           break;
@@ -1054,8 +1612,9 @@ function draw(data){
     const e=data.event, before=e.alarms[index];
     head('Review Changes','Edit Alarm',back,e.title+' · '+time(e));
     const card=section(a?(before?'Edit alarm':'New alarm'):'Remove alarm');
-    if(before)row(card,before.alarmName,'Before  ·  '+when(before));
-    if(a)row(card,a.alarmName,'After  ·  '+when(a));
+    card.className='review';
+    changes(card,before,a);
+    if(!before)tip('This alarm is stored in Calendar Notes. Keep the alarm block intact when editing the event.');
     if(!a)tip('Only the selected alarm will be removed. The calendar event will remain.');
     if(a && before && JSON.stringify(a)===JSON.stringify(before)){tip('No changes to save.');return;}
     if(e.guests)tip('This event has attendees. Calendar may send an update.');
@@ -1070,7 +1629,7 @@ function draw(data){
     button(page,'Cancel',goHome,'back');
   }
   if(data.page==='event')openAlarm();
-  else if(data.page==='settings')data.help?help():prefs();
+  else if(data.page==='settings')data.setup?setup():data.help?help():prefs();
   else home();
 }
 
@@ -1134,9 +1693,62 @@ function agendaController() {
     }
     await home({notice},true,saved);
   }
+  // Preserve the native calendar objects and the WebView draft independently.
+  // Selecting a date loads only display strings. Re-check the target on selection.
+  let candidates=[];
+  async function editorTool(msg){
+    if(view.page!=='event')throw Error('Open an alarm first.');
+    if(msg.tool==='copy'){
+      if(!selected || view.index>=view.event.alarms.length)throw Error('Select an alarm to duplicate.');
+      const next=await alarmEditor(selected,null);
+      view=next;
+      return next;
+    }
+    if(msg.tool==='events' || msg.tool==='choose' || msg.tool==='create'){
+      if(selected && view.index!==view.event.alarms.length)throw Error('Choose an event for a new alarm.');
+      if(msg.tool==='events'){
+        const date=dayDate(msg.day);
+        const w=await eventsFor({day:msg.day});
+        candidates=w.refs;
+        return {day:dateKey(date),items:w.window.list.filter(e=>dateKey(new Date(e.start))===msg.day)
+          .map(({title,calendar,start,end,allDay,id,issue})=>({title,calendar,start,end,allDay,id,issue}))};
+      }
+      let choice;
+      if(msg.tool==='create'){
+        dayDate(msg.day);
+        const result=await nativeCard(msg.day,null);
+        if(result.error)throw Error(result.error);
+        if(!result.saved)return {cancelled:true};
+        choice=result.saved;
+      }else{
+        choice=Number.isInteger(msg.id)&&candidates[msg.id];
+        if(!choice)throw Error('Choose an event again.');
+      }
+      let next;
+      try{next=await alarmEditor(choice,null);}
+      catch(e){throw Error((msg.tool==='create'?'Event saved. Check Calendar. ':'')+e.message);}
+      selected=choice;
+      if(msg.tool==='create'){
+        showEvent(choice);
+        range=null;
+        next.created=true;
+      }
+      view=next;
+      return {...next,day:dateKey(new Date(choice.start))};
+    }
+    return editorDevice(msg);
+  }
+
+
   async function route(msg) {
     if(view.page==='home' && msg.nav)nav=msg.nav;
     switch(msg.op){
+      case 'compose':{
+        selected=null;candidates=[];
+        view={page:'event',index:0,day:nav.day||dateKey(new Date()),pickFirst:!!msg.pickFirst,
+          event:null,series:{},...await editorChoices()};
+        break;
+      }
       case 'home':return home({},false,view.created?selected:null);
       case 'browse':return home({},true);
       case 'sync':{
@@ -1160,7 +1772,6 @@ function agendaController() {
         const s=pick(msg.id);
         view=await alarmEditor(s,msg.index);
         selected=s;
-        nav.picking=false;
         break;
       }
       case 'parent':{
@@ -1170,14 +1781,14 @@ function agendaController() {
         return home({},true,s);
       }
       case 'save':{
-        if(view.page!=='event' || !selected || view.index!==msg.index)throw Error('Reopen this event.');
+        if(view.page!=='event' || !selected || view.index!==msg.index || (!msg.alarm && msg.index>=view.event.alarms.length))throw Error('Reopen this event.');
         const s=selected;
         const result=await performEdit(s,msg);
         return home(result,true,nav.tab==='events'?s:null);
       }
       case 'settings':{
         const next=await preferences();prefs=next.prefs;
-        view={page:'settings',...next,help:!!msg.help};break;
+        view={page:'settings',...next,help:!!msg.help,setup:!!msg.setup};break;
       }
       case 'preferences':{
         if(view.page!=='settings')throw Error('Reopen Settings.');
@@ -1187,6 +1798,8 @@ function agendaController() {
         catch(_){return home({notice,error:'Sync again to update Clock.'},true);}
         return home({notice},true);
       }
+      case 'demo':
+        Safari.open('https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/Guides/Demo%20Alarms.md');break;
       case 'guide':case 'editor':
         Safari.open(msg.op==='guide'?'https://github.com/CopperPanMan/Calendar-Alarms-for-iOS/blob/main/Setup%20Guide.md':'https://copperpanman.github.io/Calendar-Alarms-for-iOS/');
         break;
@@ -1194,6 +1807,10 @@ function agendaController() {
     }
   }
   return async msg=>{
+    if(msg.op==='tool'){
+      try{return {resume:await editorTool(msg)};}
+      catch(e){return {resume:{error:e.message||String(e)}};}
+    }
     try{await route(msg);}
     catch(e){await home({error:e.message||String(e)},true);}
     view.status=quietStatus();
@@ -1211,7 +1828,9 @@ async function present(){
   for(;;){
     const data=await next(msg);
     try {
-      const js='(()=>{'+client+'('+draw.toString()+')(JSON.parse('+JSON.stringify(JSON.stringify(data))+'));})()';
+      const js=data.resume
+        ? 'window.caPost=completion;window.caResume(JSON.parse('+JSON.stringify(JSON.stringify(data.resume))+'));'
+        : 'window.caPost=completion;(()=>{'+client+'('+draw.toString()+')(JSON.parse('+JSON.stringify(JSON.stringify(data))+'));})()';
       const picked=web.evaluateJavaScript(js,true);
       if(!closed)closed=web.present(false).then(()=>null);
       const raw=await Promise.race([picked,closed]);

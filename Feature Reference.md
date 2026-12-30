@@ -53,6 +53,8 @@ The Engine schedules the next 24 hours. For edits made on another device, wait u
 
 ## QR Alarms
 
+On iPhone, open **QR dismissal → Require a scan**. Choose **Show QR Code** to save, share or print the generated code. **Scan Existing Code** imports a previously printed Calendar Alarms code. See [editing an alarm](Guides/Calendar%20Alarms%20Menu.md#optional-alarm-settings) for task checks, location favorites and automatic dismissal.
+
 Use a QR alarm when you want to require physical action to turn off an alarm.
 
 In the Editor, open **Advanced Settings** and complete **QR Alarm Properties**. Once enabled, the alarm prompts you to scan the correct QR code with the iPhone Camera app or by tapping the QR notification and choosing Scan QR Code. Playback can pause or miss restarts when iOS delays an automation.

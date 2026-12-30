@@ -409,3 +409,78 @@ test('new event and reviewed alarm addition use separate native steps and restor
   assert(h.events[0].notes.startsWith('Ordinary notes'));
   assert.equal(result.nav.tab,'events');
 });
+
+test('event selection is rechecked and cancelled native cards preserve the unsaved alarm',async()=>{
+  const h=nativeHarness(),item=h.add(0);
+  const nav={day:h.api.dateKey(start),tab:'alarms',open:{},query:'',y:0};
+  await h.step({op:'browse',nav});
+  const form=await h.step({op:'compose',nav});
+  assert.equal(form.event,null);
+  const tool=(tool,p={})=>h.step({op:'tool',tool,...p}).then(v=>v.resume);
+  const picker=await tool('events',{day:nav.day});
+  assert.equal(picker.items.length,1);assert(!JSON.stringify(picker).includes('alarmName'));
+  h.cancel=true;
+  assert((await tool('create',{day:nav.day})).cancelled);
+  const notes=item.notes;item.notes+=' changed';
+  assert.match((await tool('choose',{id:0})).error,/changed/);
+  item.notes=notes;
+  const draft=await tool('choose',{id:0});
+  assert.equal(draft.index,1);
+  assert.equal(draft.event.title,item.title);
+  assert.deepEqual(h.counts(),[1,0,0]);
+  assert.equal(item.notes,notes);
+});
+test('selected existing alarms cannot change parent, copies are append-only and cancellation does not save',async()=>{
+  const h=nativeHarness(),item=h.add(0);
+  const nav={day:h.api.dateKey(start),tab:'events',open:{},query:'',y:0};
+  await h.step({op:'browse',nav});
+  await h.step({op:'alarm',id:0,index:0,nav});
+  assert((await h.step({op:'tool',tool:'events',day:nav.day})).resume.error);
+  const result=await h.step({op:'tool',tool:'copy'});
+  assert.equal(result.resume.index,1);
+  const home=await h.step({op:'save',alarm:entry,index:0,scope:'this'});
+  assert.match(home.error,/Reopen/);assert.equal(item.notes,JSON.stringify([entry]));
+  assert.deepEqual(h.counts(),[0,0,0]);
+});
+test('picker reads only metric IDs and labels, including hidden metrics, with an offline fallback',async()=>{
+  const {api,files}=env();
+  const key='/Shortcuts/OpenHabits/OpenHabits Metrics/lockoutCache.json';
+  assert.deepEqual(plain(api.metricChoices()),[]);
+  files.set(key,'invalid');
+  assert.deepEqual(plain(api.metricChoices()),[]);
+  files.set(key,JSON.stringify({ok:true,loggerMenu:{version:1,items:[],metrics:[
+    {metricID:'a',displayName:'Example',prompt:'private text'},
+    {metricID:'b',displayName:'Another'}]},reminderState:{byID:{a:{value:'private'}}}}));
+  assert.deepEqual(plain(api.metricChoices()),[{id:'b',name:'Another'},{id:'a',name:'Example'}]);
+  assert(!JSON.stringify(await api.editorChoices()).includes('private'));
+});
+test('QR import accepts only Calendar Alarms codes and never executes scanned text',async()=>{
+  const {api}=env();
+  const {buildQrShortcutUrl}=require('../docs/qr-tools.js');
+  const url=buildQrShortcutUrl('lift-test');
+  assert.equal(api.scannedID(url),'lift-test');
+  for(const invalid of [url.replace('Scanner','Other'),url+'&name=Other','https://example.org/',url+'&text=abc&input=foo','']){
+    assert.throws(()=>api.scannedID(invalid));
+  }
+  let request;
+  api.call=async (name,key)=>{request={name,key};return url;};
+  assert.equal((await api.editorDevice({tool:'scan'})).id,'lift-test');
+  assert.equal(request.name,'Calendar Alarms');assert.match(request.key,/^ca-qr-import-[a-f0-9-]{36}$/);
+});
+test('device favorite changes are explicit and independent of saved alarm coordinates',()=>{
+  const {api,files}=env();
+  api.FileManager.local().documentsDirectory=()=>'/local';
+  const place=[0,-30,50,'Shop'],a={...entry,locations:[place]};
+  assert.deepEqual(plain(api.savedPlaces({add:place})),[place]);
+  assert.throws(()=>api.savedPlaces({add:place}));
+  assert.throws(()=>api.savedPlaces({add:[95,0,1,'Other']}));
+  assert.deepEqual(plain(api.savedPlaces({remove:place})),[]);
+  assert([...files.keys()].every(p=>p.startsWith('/local/')));
+  const block=api.patchNotes('',0,a);
+  assert.deepEqual(plain(api.readBlock(block).alarms[0].locations),[place]);
+  assert.throws(()=>api.validateAlarm({...a,locations:[[0,90,900,'Big']]}));
+});
+test('the engine ignores optional labels when evaluating location rules',async()=>{
+  const h=new Harness([{alarmName:'Named place',locations:[[0,-30,50,'Shop']],locationMode:'whitelist',contextEnabled:true}]);
+  await h.install();assert.deepEqual(plain(h.registry()[0].locations),[[0,-30,50]]);
+});

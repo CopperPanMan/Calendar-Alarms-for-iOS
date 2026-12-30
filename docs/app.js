@@ -605,7 +605,7 @@ function renderLocations(container, alarm) {
         <label>Lat <span class="help" data-tip="Latitude coordinate for this location.">?</span><input type="number" step="any" data-field="lat" /></label>
         <label>Long <span class="help" data-tip="Longitude coordinate for this location.">?</span><input type="number" step="any" data-field="lon" /></label>
         <label>Radius m <span class="help" data-tip="Distance in meters around this coordinate.">?</span><input type="number" min="1" step="1" data-field="radius" /></label>
-        <label>Name <span class="help" data-tip="Visual label only for identifying this location in the editor.">?</span><input type="text" data-field="name" /></label>
+        <label>Name <span class="help" data-tip="Optional name stored in the event’s Notes with its coordinates. People who can read the event can see both.">?</span><input type="text" data-field="name" /></label>
       </div>
     `;
 
@@ -775,6 +775,12 @@ function render() {
         if (input.type === 'checkbox') alarm[key] = input.checked;
         else if (input.type === 'number') alarm[key] = input.value === '' ? '' : Number(input.value);
         else alarm[key] = input.value;
+        if (key === 'qrEnabled' && alarm.qrEnabled && !alarm.qrCodeID) {
+          const name = (alarm.alarmName || 'alarm').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24).replace(/^-|-$/g, '') || 'alarm';
+          const suffix = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, '0');
+          alarm.qrCodeID = name + '-' + suffix;
+          card.querySelector('[data-field="qrCodeID"]').value = alarm.qrCodeID;
+        }
         if (key === 'alarmName') updateTitleName();
         updateOutput();
       });

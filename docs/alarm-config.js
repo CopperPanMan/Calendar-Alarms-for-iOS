@@ -194,7 +194,11 @@
     if (alarm.locationMode && alarm.locationMode !== 'off') cleaned.locationMode = alarm.locationMode;
     const locations = alarm.locations
       .filter((loc) => Number.isFinite(Number(loc.lat)) && Number.isFinite(Number(loc.lon)) && Number.isFinite(Number(loc.radius)))
-      .map((loc) => [Number(loc.lat), Number(loc.lon), Number(loc.radius)]);
+      .map((loc) => {
+        const point = [Number(loc.lat), Number(loc.lon), Number(loc.radius)];
+        if (loc.name?.trim()) point.push(loc.name.trim());
+        return point;
+      });
     if (locations.length) cleaned.locations = locations;
     if (alarm.silenceIfDriving === 'ON') cleaned.silenceIfDriving = 'ON';
 

@@ -53,6 +53,12 @@ print(json.dumps(a))
  assert.equal(calls[3].WFInput.Value.OutputName,'FetchNewCache');
  assert.equal(calls[4].WFInput.Value.OutputName,'PlanEngineInput');
  assert.equal(actions('text.match')[1].WFMatchTextPattern,'^ca-sync-[a-f0-9-]{36}$');
+ const imports=actions('text.match')[2];
+ assert.equal(imports.WFMatchTextPattern,'^ca-qr-import-[a-f0-9-]{36}$');
+ const scans=actions('scanbarcode');
+ assert.equal(scans.length,1);
+ const output=actions('output').find(p=>JSON.stringify(p).includes(scans[0].UUID));
+ assert(output && !JSON.stringify(output).includes('openurl'));
  const tail=require('../tools/background-actions.json');
  assert.deepEqual(a.slice(-tail.length),tail);
  assert.equal(tail[0].WFWorkflowActionParameters.WFInput.Value.Type,'ExtensionInput');

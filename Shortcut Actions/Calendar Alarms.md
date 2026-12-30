@@ -55,7 +55,19 @@ When the Calendar read-back succeeds, the menu script stores the result under th
 3. Put the matched sync token into **Text**. Run **Calendar Alarm Engine** by the same name with that text. The second run uses the native Clock snapshot to verify planned additions and deletions. It returns before scheduling, cleanup and playback.
 4. Stop and output **checked**. The menu shows counts only for a fresh matching verification. The extra Clock read applies to manual sync and Settings saves only.
 
-### 4. Background calls
+### 4. Import a QR code in the editor
+
+Place these five actions between the manual sync branch and background calls. They handle **Scan Existing Code** only. The regular **Calendar Alarms QR Scanner** continues to handle dismissal.
+
+1. **Match Text** on the original Shortcut Input as text with `^ca-qr-import-[a-f0-9-]{36}$`. Name the result **Import QR**.
+2. **If** Import QR has any value.
+3. **Scan QR/Bar Code** and name the result **Code Text**.
+4. **Stop and Output** Code Text as text. Never open the scanned URL.
+5. **End If**. Leave the original background actions unchanged.
+
+Scriptable checks the receiver and ID before applying a scanned value. Cancellation or an unsupported QR code leaves the draft’s ID intact. QR generation and sharing use the menu itself. The location and metric pickers also run there. None of these interactions requires a new automation.
+
+### 5. Background calls
 
 Get `alarmsToAdd` and `action` from the original input. For `create_alarms`, repeat with each requested addition, get its time and name, create a non-repeating Clock alarm with snooze off, then stop after the loop. This supports replacement task checks after a scan. The Engine verifies the new Clock slot before retiring the old one.
 

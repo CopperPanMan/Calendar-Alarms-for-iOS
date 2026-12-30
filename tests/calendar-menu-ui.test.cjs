@@ -127,8 +127,8 @@ test('today folds earlier rings and previews only three tomorrow, with a single 
   ui.tap('Next 14 Days');assert(text(ui).includes('Tomorrow 4'));assert(!ui.dom.page.all().some(e=>e.className==='arrow'));
   ui.tap('Events');assert(text(ui).includes('6 alarms'));ui.tap('6 alarms');assert(text(ui).includes('First'));
   const fresh=render({...model,agenda:{...model.agenda,list:[]}},Fixed);
-  fresh.tap('Choose an Existing Event');assert(text(fresh).includes('New Event'));fresh.tap('New Event');
-  assert.equal(fresh.env.result.op,'new');
+  fresh.tap('Choose an Existing Event');assert.equal(fresh.env.result.op,'compose');assert.equal(fresh.env.result.pickFirst,true);
+  const create=agenda([]);create.tap('New Event');assert.equal(create.env.result.op,'new');
 });
 test('a follow-up moves only the Alarms row while the event retains its configured day and time',()=>{
   const next=at('2026-12-31','06:00');
@@ -137,4 +137,104 @@ test('a follow-up moves only the Alarms row while the event retains its configur
   assert(!text(ui).includes('First'));ui.tap('›');assert(text(ui).includes('First'));
   assert(text(ui).some(v=>v.includes('Follow-up')));ui.tap('Events');ui.tap('‹');
   assert(text(ui).includes('First'));assert(!text(ui).some(v=>v.includes('Follow-up')));
+});
+
+test('Add Alarm opens an unassigned draft, keeps its fields while choosing an event and fills in the title',()=>{
+  const root=agenda();
+  root.tap('Add Alarm');
+  assert.equal(root.env.result.op,'compose');
+  const ui=alarm({}, {event:null,day});
+  ui.set('When','before');
+  ui.set('Minutes','25');
+  ui.tap('Choose an event');
+  assert.deepEqual(ui.env.result,{op:'tool',tool:'events',day});
+  ui.env.window.caResume({items:[item]});
+  ui.tap(item.title);
+  assert.deepEqual(ui.env.result,{op:'tool',tool:'choose',id:0});
+  ui.env.window.caResume({event,index:1,day,series:{}});
+  ui.tap('Review Changes');ui.tap('This Event Only');
+  assert.equal(ui.env.result.index,1);
+  assert.equal(ui.env.result.alarm.alarmName,event.title);
+  assert.equal(ui.env.result.alarm.offsetMin,-25);
+});
+test('event picker can create an event or go back to an unsaved alarm with a custom name',()=>{
+  const ui=alarm({}, {event:null,day});
+  ui.set('Alarm name','Custom');
+  ui.tap('Choose an event');ui.env.window.caResume({items:[]});ui.tap('New Event');
+  assert.equal(ui.env.result.tool,'create');
+  ui.env.window.caResume({cancelled:true});
+  ui.tap('New Event');ui.env.window.caResume({created:true,event:{...event,alarms:[]},index:0,series:{}});
+  assert(text(ui).some(t=>t.includes('Event saved')));
+  ui.tap('Review Changes');ui.tap('This Event Only');
+  assert.equal(ui.env.result.alarm.alarmName,'Custom');
+});
+test('automatically fills one QR ID, keeps it on re-enable and only imports when a code returns',()=>{
+  const ui=alarm();
+  ui.set('Require a scan',true);
+  const id=text(ui).find(x=>/^first-[a-f0-9]{8}$/.test(x));
+  assert(id);
+  ui.set('Require a scan',false);ui.set('Require a scan',true);assert(text(ui).includes(id));
+  ui.tap('Scan Existing Code');assert.equal(ui.env.result.tool,'scan');
+  ui.env.window.caResume({error:'No code received.'});assert(text(ui).includes(id));
+  ui.tap('Scan Existing Code');ui.env.window.caResume({id:'gate'});
+  ui.tap('Review Changes');ui.tap('This Event Only');assert.equal(ui.env.result.alarm.qrCodeID,'gate');
+});
+test('reordering preserves scroll, special settings and the engine default tone, review compares action order',()=>{
+  const data={...entry,qrCodeID:'existing',qrEnabled:true,shortcutsOnTrigger:[{name:'A',input:[9]},{name:'B',input:[]}]};
+  const ui=alarm({}, {event:{...event,alarms:[data]}});
+  const w=ui.env.window;
+  w.scrollY=532;w.scrollTo=(_,y)=>{w.scrollY=y;};
+  ui.tap('Move B up');
+  assert.equal(w.scrollY,532);
+  ui.tap('Review Changes');
+  assert(text(ui).includes('Before'));assert(text(ui).includes('After'));
+  assert(text(ui).includes('1. B\n2. A'));assert(!text(ui).includes('QR tone'));
+  ui.tap('This Event Only');
+  assert.deepEqual(ui.env.result.alarm,{...data,shortcutsOnTrigger:[data.shortcutsOnTrigger[1],data.shortcutsOnTrigger[0]]});
+});
+test('stored metric IDs and calendar names are individual values even with punctuation',()=>{
+  const ui=alarm({}, {metrics:[{id:'floss',name:'Floss'},{id:'brush',name:'Brush'}],calendars:['Family, friends']});
+  ui.set('Repeat until complete',true);
+  ui.tap('Add Metric');ui.tap('Floss');
+  ui.tap('Add Metric');ui.tap('Brush');ui.tap('Remove Floss');
+  ui.set('Check before ringing',true);
+  ui.tap('Add Calendar');ui.tap('Family, friends');
+  ui.set('Automatically dismiss the Clock alarm',true);
+  ui.tap('Review Changes');
+  assert(text(ui).includes('Auto-dismiss'));assert(text(ui).includes('Conditions'));
+  ui.tap('This Event Only');
+  const a=ui.env.result.alarm;
+  assert.deepEqual(a.taskIDs,['brush']);assert.deepEqual(a.conflictingCalendars,['Family, friends']);
+  assert.equal(a.silenceAlarm,true);
+});
+test('manual metric input and reminder actions do not need a cache',()=>{
+  const ui=alarm();
+  ui.tap('Add an action');ui.set('Action','openhabits_reminder');
+  ui.tap('Add Metric');const x=ui.dom.page.all().find(e=>e.placeholder==='floss_time');x.value='floss_time';ui.tap('Add');
+  ui.tap('Done');ui.tap('Review Changes');ui.tap('This Event Only');
+  assert.deepEqual(JSON.parse(ui.env.result.alarm.shortcutsOnTrigger[0].input[0]).metricIDs,['floss_time']);
+});
+test('location form holds a named place, accepts zero coordinates and offers on-device favorites',()=>{
+  const ui=alarm();
+  ui.set('Check before ringing',true);ui.set('Location rule','whitelist');ui.tap('Add Location');
+  ui.set('Name','Home');
+  ui.tap('Use Current Location');assert.equal(ui.env.result.tool,'location');
+  ui.env.window.caResume({lat:0,lon:-20.5});
+  ui.tap('Save as Favorite on This Device');assert.deepEqual(ui.env.result.change.add,[0,-20.5,50,'Home']);
+  ui.env.window.caResume({places:[]});ui.tap('Done');ui.tap('Review Changes');ui.tap('This Event Only');
+  assert.deepEqual(ui.env.result.alarm.locations,[[0,-20.5,50,'Home']]);
+});
+test('duplicate uses a new slot and leaves the original alarm and nested fields intact',()=>{
+  const ui=alarm();ui.tap('Duplicate Alarm');assert.equal(ui.env.result.tool,'copy');
+  ui.env.window.caResume({event,index:1,series:{}});
+  ui.set('Minutes','20');
+  ui.tap('Review Changes');ui.tap('This Event Only');
+  assert.equal(ui.env.result.index,1);
+  assert.deepEqual(ui.env.result.alarm,{...entry,alarmName:'First Copy',offsetMin:-20});
+  assert.equal(entry.offsetMin,'-5m');
+});
+test('setup guidance keeps advanced JSON examples optional and never asserts automations were installed',()=>{
+  const ui=render({page:'settings',prefs:{disabled:[],sleep:false},names:[]});
+  ui.tap('Setup checklist');assert(text(ui).includes('Test your automations'));
+  ui.tap('Optional advanced demo');assert.deepEqual(ui.env.result,{op:'demo'});
 });
