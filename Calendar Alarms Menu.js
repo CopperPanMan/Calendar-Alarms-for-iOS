@@ -307,6 +307,10 @@ function plannedTime(s,a) {
   const base=Date.parse(reference==='end'?s.end:s.start);
   return (Math.floor(base/60000)+(Math.abs(n)<=10080?n:0))*60000;
 }
+function calendarColor(calendar) {
+  const color=/^#?([0-9a-f]{6})$/i.exec(calendar.color?.hex||'');
+  return color?'#'+color[1]:null;
+}
 function sleepForPicker(events,now) {
   // CA Wake Times has no event parameter. Only offer it on its one target.
   const matches=events.filter(e=>e.title==='Sleep' && +e.startDate>=now-10*3600000 && +e.startDate<=now+14*3600000);
@@ -333,18 +337,20 @@ async function eventsFor(view={},now=new Date()) {
     else if(!s.title.trim())issue='Give this event a title in Calendar first.';
     const times=alarms.map((a,index)=>{
       const at=plannedTime(s,a);
+      // A disabled QR alarm can keep its ID in Notes for later reuse.
+      const qr=a.qrEnabled!==false && typeof a.qrCodeID==='string' && !!a.qrCodeID.trim();
       // A confirmed follow-up can land on a different day. Leave the
       // configured time in Events and only move its row in Alarms.
       const slot=synced.find(x=>x.original===at && x.name===a.alarmName && x.title===s.title &&
         x.calendarID===s.calendarID && x.start===+e.startDate && x.end===+e.endDate);
       return {alarmName:a.alarmName,index,at,scheduled:slot?.at,off:String(a.status||'ON').trim().toUpperCase()==='OFF',
-        silent:a.silenceAlarm===true && !a.qrCodeID,
+        qr,silent:a.silenceAlarm===true && !qr,
         skipped:sleep.some(b=>e!==b && +b.startDate<at && at<+b.endDate)};
     }).sort((a,b)=>a.at-b.at||a.index-b.index);
     const inRange=e.startDate>=first && e.startDate<limit;
     if(!inRange && !times.some(a=>(a.at>=first && a.at<limit)||(a.scheduled>=first && a.scheduled<limit)))continue;
     list.push({id:refs.length,title:s.title||'Untitled',start:s.start,end:s.end,allDay:s.allDay,calendar:s.calendar,
-      issue,alarms:times,wake:e===picker&&!issue});
+      calendarColor:calendarColor(e.calendar),issue,alarms:times,wake:e===picker&&!issue});
     refs.push(s);
   }
   return {refs,window:{first:dateKey(first),limit:dateKey(limit),today,list}};
@@ -488,9 +494,8 @@ async function alarmEditor(s,index) {
   const e=await target(s),{notes,...fields}=s,alarms=readBlock(notes).alarms;
   if(index===null)index=alarms.length;
   if(!Number.isInteger(index)||index<0||index>alarms.length)throw Error('Choose an alarm again.');
-  const color=/^#?([0-9a-f]{6})$/i.exec(e.calendar.color?.hex||'');
   return {page:'event',index,...await editorChoices(),series:await seriesInfo(s),
-    event:{...fields,alarms,guests:!!e.attendees?.length,calendarColor:color?'#'+color[1]:null}};
+    event:{...fields,alarms,guests:!!e.attendees?.length,calendarColor:calendarColor(e.calendar)}};
 }
 
 function tones(){
@@ -508,8 +513,8 @@ async function preferences(){
 // Only static code goes into HTML. Event text goes through textContent.
 const pageHTML = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
-:root{color-scheme:light dark;--bg:#f2f4f8;--paper:#fff;--ink:#141e2e;--sub:#526277;--hair:#dce3ed;--accent:#0A4C91;--pale:#e2efff;--nest:#f4f7fb;--red:#b43736}
-@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--paper:#192434;--ink:#f5f8ff;--sub:#aabbd1;--hair:#303e52;--accent:#88bfff;--pale:#193653;--nest:#111d2d;--red:#ff948e}}
+:root{color-scheme:light dark;--bg:#f2f4f8;--paper:#fff;--ink:#141e2e;--sub:#526277;--hair:#dce3ed;--accent:#0A4C91;--pale:#e2efff;--nest:#f4f7fb;--red:#b43736;--amber:#8b4900;--warm:#fff2d9;--purple:#7041b8;--lilac:#f1eaff}
+@media(prefers-color-scheme:dark){:root{--bg:#0e141e;--paper:#192434;--ink:#f5f8ff;--sub:#aabbd1;--hair:#303e52;--accent:#88bfff;--pale:#193653;--nest:#111d2d;--red:#ff948e;--amber:#ffc26c;--warm:#372b1c;--purple:#ceb1ff;--lilac:#382956}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px -apple-system,BlinkMacSystemFont,sans-serif;line-height:1.35}
 :root{--top:max(72px,calc(env(safe-area-inset-top,0px) + 12px))}
@@ -561,29 +566,45 @@ label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;mi
 .day-label{margin-top:17px}.earlier,.more,.wake{width:100%;font-weight:560;font-size:15px;color:var(--accent);padding:8px 12px}
 .earlier{color:var(--sub);padding-left:3px;margin:0 0 2px}.earlier:after,.more:after{content:"⌄";margin-left:7px}
 [aria-expanded=true].earlier:after,[aria-expanded=true].more:after{content:"⌃"}
-.ring{display:grid;grid-template-columns:5.25em minmax(0,1fr) 10px;align-items:center;gap:10px;width:100%;padding:14px 15px;min-height:65px}
-.ring + .ring{border-top:1px solid var(--hair)}.ring .when{font-variant-numeric:tabular-nums;letter-spacing:-.7px;white-space:nowrap;font-weight:600;font-size:21px}
-.when em{font-size:12px;font-weight:600;letter-spacing:0;font-style:normal}
-.ring strong{font-size:16px;overflow-wrap:anywhere;font-weight:560;display:block}
-.ring small{font-size:13px;line-height:1.32;margin:3px 0 0}
+.wake-shortcut{display:flex;align-items:center;gap:9px;width:100%;border-radius:15px;padding:12px 15px;margin:0 0 12px;
+ background:var(--warm);color:var(--amber);font-size:16px;font-weight:580;min-height:52px}
+.wake-shortcut svg{display:block;width:23px;height:23px}
+.wake-shortcut strong{margin-left:auto;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:17px}
+.wake-shortcut i{font:600 22px/1 system-ui}
+.ring{display:grid;grid-template-columns:5.9em minmax(0,1fr) 10px;align-items:center;gap:10px;width:100%;padding:15px;min-height:72px}
+.ring + .ring{border-top:1px solid var(--hair)}.ring .when{font-variant-numeric:tabular-nums;letter-spacing:-1px;white-space:nowrap;font-weight:620;font-size:26px;line-height:1.15}
+.when em{font-size:13px;font-weight:600;letter-spacing:0;font-style:normal}
+.ring strong{font-size:17px;overflow-wrap:anywhere;font-weight:560;display:block}
+.ring small{font-size:14px;line-height:1.32;margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px 7px;align-items:center}
+.calendar-dot{display:inline-block;width:9px;height:9px;margin-right:6px;vertical-align:1px;border-radius:50%;box-shadow:inset 0 0 0 1px #75829444}
+.property{display:inline-flex;align-items:center;gap:4px;font-weight:560;font-size:13px;color:var(--accent)}
+.property svg{width:15px;height:15px;display:block;flex:none}
+.property.qr{background:var(--lilac);color:var(--purple);border-radius:6px;padding:2px 6px}
+.property.sleep{color:var(--amber)}
+.muted .property.qr{color:var(--sub);background:var(--bg)}
 .ring i{color:var(--sub);font-size:22px;font-style:normal}
 .ring.next{background:var(--pale);box-shadow:inset 4px 0 var(--accent)}
-.next .when,.next small{color:var(--accent)}.next small{font-weight:600}
-.ring.muted{color:var(--sub)}.ring:disabled{opacity:1}
+.next .when{color:var(--accent);font-weight:720}
+.next .when b{display:block;margin-top:5px;font-size:13px;font-weight:650;letter-spacing:0}
+.ring .issue,.event-notice{color:var(--red)}.ring.muted{color:var(--sub)}.ring:disabled{opacity:1}
 .event-head{gap:4px;padding:5px 7px 5px 15px;min-height:62px}
 .event-name{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0}
+.event-name .calendar-dot{width:11px;height:11px;margin-right:8px}
 .event-name strong{font-weight:640;font-size:18px;letter-spacing:-.35px}
 .event-name small{font-size:13px;margin:3px 0 0}.plus{font-size:24px}
 .plus span{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--pale);line-height:1}
 .children{margin:0 9px 9px 23px;border-radius:12px;background:var(--nest);overflow:hidden}
-.children .ring{padding:11px 11px;min-height:54px;grid-template-columns:4.65em minmax(0,1fr) 9px;gap:9px}
-.children .when{font-size:17px;letter-spacing:-.45px}.children strong{font-size:15px}
+.children .ring{padding:11px 11px;min-height:54px;grid-template-columns:5.1em minmax(0,1fr) 9px;gap:9px}
+.children .when{font-size:20px;letter-spacing:-.5px}.children strong{font-size:16px}
 .wake{padding-left:17px;border-top:1px solid var(--hair)}
 .section-focus{box-shadow:0 0 0 2px var(--accent)}
 .event-caption{display:flex;gap:6px;align-items:center;margin:16px 3px 7px;font-size:14px;font-weight:600;color:var(--sub)}
 .event-caption svg{width:17px;height:17px;display:block;color:var(--accent)}
-.event-notice{margin:0 13px 12px;color:var(--sub)}
-@media(max-width:360px){main{padding-left:11px;padding-right:11px}.ring{gap:6px;padding:13px 10px;grid-template-columns:4.8em minmax(0,1fr) 9px}.ring .when{font-size:18px}.children{margin-left:13px}.children .when{font-size:16px}}
+.event-notice{margin:0 13px 12px}
+@media(max-width:360px){main{padding-left:11px;padding-right:11px}
+ .ring{gap:7px;padding:13px 10px;grid-template-columns:5.25em minmax(0,1fr) 9px}.ring .when{font-size:23px}.ring strong{font-size:16px}
+ .children{margin-left:13px}.children .when{font-size:18px}.children .ring{grid-template-columns:4.7em minmax(0,1fr) 9px}
+ .wake-shortcut{gap:6px;font-size:15px;padding:10px}.wake-shortcut strong{font-size:16px}}
 
 #msg:empty{display:none}#msg{position:sticky;top:var(--top);z-index:2;box-shadow:0 2px 15px #0002}
 .row button{color:var(--accent);font-size:15px} [hidden]{display:none!important}.dim{color:var(--sub)}
@@ -1005,6 +1026,11 @@ function draw(data){
     find:'M20.5 20.5 16 16 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
     settings:'M10 2h4l.6 2.5 1.8.8 2.2-1.4 2.6 2.8-1.4 2.1.7 1.6L23 11v3l-2.5.6-.8 1.8 1.3 2-2.7 2.5-2.2-1.3-1.6.7L14 23h-4l-.6-2.7-1.7-.7-2.1 1.3L3 18.4l1.3-2-.8-1.8L1 14v-3l2.5-.6.7-1.7L3 6.6l2.6-2.7 2.1 1.4 1.7-.8Z M16 12.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     sync:'M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M3 14l3 4a8.5 8.5 0 0 0 14-3',
+    sunrise:'M2 18h20M5 22h14M6 18a6 6 0 1 1 12 0M12 9V2m-3 3 3-3 3 3M2 10l2 2m16 0 2-2',
+    qr:'M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM14 14h3v3h-3zM21 14v3m-7 4h3m4 0h0',
+    follow:'M4 11a8 8 0 1 1 2 7M4 4v7h7',
+    sleep:'M20 16A9 9 0 0 1 8 4a9 9 0 1 0 12 12Z',
+    auto:'M14 2 4 14h7l-1 8 10-12h-7Z',
     calendar:'M5 5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 2v6M17 2v6M3 11h18',
     plus:'M12 5v14M5 12h14'
   };
@@ -1013,6 +1039,10 @@ function draw(data){
     b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+symbols[key]+'"/></svg>';
     b.setAttribute('aria-label',label);
     return b;
+  }
+  function decoration(parent,key){
+    const mark=el('span',parent);
+    icon(mark,key,'').setAttribute('aria-hidden','true');
   }
   function home(){
     const range=data.agenda,nav=data.nav;
@@ -1074,6 +1104,20 @@ function draw(data){
     const picker=el('input',choice);picker.type='date';picker.value=key;
     picker.setAttribute('aria-label','Choose Date');
     picker.onchange=()=>{if(picker.value)choose(picker.value);};
+    const changeWake=e=>browse('wake',{id:e.id},'Opening CA Wake Times…');
+    if(!isEvents && one && key===today() && !nav.search && !nav.query){
+      // Use the live event selected for CA Wake Times, never a cached Clock time.
+      const sleep=range.list.find(e=>e.wake && !e.issue && Date.parse(e.end)>Date.now());
+      if(sleep){
+        const day=local(sleep.end), time=clock(sleep.end);
+        const label=day===key?'Wake up today':day===shift(key,1)?'Wake up tomorrow':'Wake up '+date(sleep.end);
+        const wake=button(page,null,()=>changeWake(sleep),'wake-shortcut');
+        wake.setAttribute('aria-label','Change wake time. '+label+' at '+time);
+        decoration(wake,'sunrise');
+        el('span',wake,label);el('strong',wake,time);
+        el('i',wake,'›').setAttribute('aria-hidden','true');
+      }
+    }
     if(nav.search){
       const tools=el('div',page,null,'tools');
       const input=el('input',tools);input.type='search';input.value=nav.query;
@@ -1102,33 +1146,42 @@ function draw(data){
       b.setAttribute('aria-expanded',String(open));
       return open;
     }
+    function eventTitle(parent,e,suffix=''){
+      if(e.calendarColor)el('span',parent,null,'calendar-dot').style.backgroundColor=e.calendarColor;
+      el('span',parent,e.title+suffix);
+    }
     function alarmLine(group,e,a,child,next=false) {
-      const extra=[];
-      if(!child){
-        const suffix=local(a.at)===local(e.start)?'':' ('+new Date(e.start).toLocaleDateString([],{month:'short',day:'numeric'})+')';
-        extra.push(e.title+suffix);
-      }
-      if(child && local(a.at)!==local(e.start)){
-        const day=local(a.at);
-        const relative=day===shift(local(e.start),-1)?'Previous day':
-          day===shift(local(e.start),1)?'Next day':labelDay(day);
-        extra.push(relative);
-      }
-      if(a.followUp)extra.push('Follow-up');
-      if(a.off)extra.push('Off');
-      else if(a.skipped)extra.push('Skipped during Sleep');
-      else if(a.silent)extra.push('Auto-dismiss');
-      if(next)extra.unshift('Next alarm');
-      if(e.issue)extra.push(e.issue);
       const b=button(group,null,()=>browse('alarm',{id:e.id,index:a.index}),
         'ring'+(next?' next':'')+(a.off||a.skipped?' muted':''));
       const when=el('span',b,null,'when');
       const parts=clock(a.at).match(/^(.+?)\s*(AM|PM)$/i);
       if(parts){el('span',when,parts[1]);el('em',when,' '+parts[2]);}
       else when.textContent=clock(a.at);
+      if(next)el('b',when,'Next alarm');
       const label=el('span',b);
       el('strong',label,a.alarmName);
-      if(extra.length)el('small',label,extra.join(' · '));
+      const meta=el('small',label);
+      function property(key,name){
+        const tag=el('span',meta,null,'property '+key);
+        decoration(tag,key);el('span',tag,name);
+      }
+      if(!child){
+        const suffix=local(a.at)===local(e.start)?'':' ('+new Date(e.start).toLocaleDateString([],{month:'short',day:'numeric'})+')';
+        eventTitle(el('span',meta),e,suffix);
+      }
+      if(child && local(a.at)!==local(e.start)){
+        const day=local(a.at);
+        const relative=day===shift(local(e.start),-1)?'Previous day':
+          day===shift(local(e.start),1)?'Next day':labelDay(day);
+        el('span',meta,relative);
+      }
+      if(a.qr)property('qr','QR');
+      if(a.followUp)property('follow','Follow-up');
+      if(a.off)el('span',meta,'Off');
+      else if(a.skipped)property('sleep','Skipped during Sleep');
+      else if(a.silent)property('auto','Auto-dismiss');
+      if(e.issue)el('span',meta,e.issue,'issue');
+      meta.hidden=!meta.children.length;
       if(e.issue)b.disabled=true;
       else el('i',b,'›');
     }
@@ -1138,7 +1191,7 @@ function draw(data){
       const top=el('div',box,null,'event-head');
       const title=e.issue?el('div',top,null,'event-name'):
         button(top,null,()=>browse('native',{id:e.id}),'event-name');
-      el('strong',title,e.title);
+      eventTitle(el('strong',title),e);
       const end=local(e.end)===local(e.start)?'':date(e.end)+' ';
       el('small',title,(e.allDay?'All day':clock(e.start)+' – '+end+clock(e.end))+' · '+e.calendar);
       if(!e.issue){
@@ -1158,7 +1211,7 @@ function draw(data){
             compact?'Hide alarms':'Show fewer',focus,'more');
         }
       }
-      if(e.wake)button(box,'Change Wake Time',()=>browse('wake',{id:e.id},'Opening CA Wake Times…'),'wake');
+      if(e.wake)button(box,'Change Wake Time',()=>changeWake(e),'wake');
       if(focus && nav.y===0)focused=box;
     }
     function heading(day){el('h2',container,labelDay(day),'day-label');}
@@ -1339,7 +1392,7 @@ function draw(data){
     if(data.created)tip('Event saved. You can add an alarm now or leave it in Calendar without one.');
     if(data.duplicate)tip('Editing a new copy. It keeps the same actions and QR code unless you change them.');
     const caption=el('h2',page,null,'event-caption');
-    icon(el('span',caption),'calendar','').setAttribute('aria-hidden','true');
+    decoration(caption,'calendar');
     el('span',caption,'Calendar event');
     const parent=section();
     if(e?.calendarColor)parent.style.borderLeft='4px solid '+e.calendarColor;

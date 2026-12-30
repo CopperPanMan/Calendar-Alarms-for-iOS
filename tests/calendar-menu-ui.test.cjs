@@ -308,3 +308,39 @@ test('setup guidance keeps advanced JSON examples optional and never asserts aut
   ui.tap('Setup checklist');assert(text(ui).includes('Test your automations'));
   ui.tap('Optional advanced demo');assert.deepEqual(ui.env.result,{op:'demo'});
 });
+
+test('Today offers the next Sleep end separately from the editable wake alarm',()=>{
+  const now=at(day,'17:00');
+  const Fixed=class extends Date{constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}};
+  const end=at('2026-12-31','06:45');
+  const sleep={...item,id:4,title:'Sleep',wake:true,start:new Date(at(day,'22:00')).toISOString(),
+    end:new Date(end).toISOString(),alarms:[{index:2,alarmName:'Wake up',at:end-600000}]};
+  const show=(changes={},nav={})=>render({page:'home',nav:{day,tab:'alarms',query:'',open:{},...nav},
+    agenda:{list:[{...sleep,...changes}],first:day,limit:'2027-01-13'},status:{wake:end+3600000}},Fixed);
+  const ui=show();
+  const quick=ui.button('Wake up tomorrow');
+  assert.equal(quick.className,'wake-shortcut');
+  assert(quick['aria-label'].includes(new Date(end).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})));
+  ui.tap('Wake up tomorrow');ui.tap('Wake up');
+  assert.equal(ui.env.result.op,'wake');assert.equal(ui.env.result.id,4);
+  const normal=show();normal.tap('Wake up');
+  assert.equal(normal.env.result.op,'alarm');assert.equal(normal.env.result.index,2);
+  assert(text(show({end:new Date(now+3600000).toISOString(),alarms:[]})).includes('Wake up today'));
+  for(const other of [show({wake:false}),show({issue:'Read-only'}),show({end:new Date(now).toISOString()}),
+    show({},{day:''}),show({},{day:'2026-12-31'}),show({},{tab:'events'}),show({},{search:true})]){
+    assert(!other.dom.page.all().some(node=>node.className==='wake-shortcut'));
+  }
+  const browse=show();browse.tap('Next day');assert(!text(browse).includes('Wake up tomorrow'));
+  browse.tap('Previous day');assert(text(browse).includes('Wake up tomorrow'));
+});
+
+test('calendar colors and QR properties survive changing tabs without replacing the alarm target',()=>{
+  const source={...item,calendarColor:'#536EC4',alarms:[{...item.alarms[0],qr:true,index:3}]};
+  const ui=agenda([source]);
+  for(const tab of ['Alarms','Events']){
+    ui.tap(tab);
+    assert.equal(ui.dom.page.all().find(e=>e.className==='calendar-dot').style.backgroundColor,source.calendarColor);
+    assert(ui.button('First').all().some(e=>e.textContent==='QR'));
+  }
+  ui.tap('First');assert.equal(ui.env.result.index,3);assert.equal(ui.env.result.op,'alarm');
+});

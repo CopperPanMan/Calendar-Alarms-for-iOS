@@ -494,3 +494,35 @@ test('the engine ignores optional labels when evaluating location rules',async()
   const h=new Harness([{alarmName:'Named place',locations:[[0,-30,50,'Shop']],locationMode:'whitelist',contextEnabled:true}]);
   await h.install();assert.deepEqual(plain(h.registry()[0].locations),[[0,-30,50]]);
 });
+
+test('agenda uses effective QR dismissal and calendar colors without sending IDs or Notes to the view',async()=>{
+  const {api,add}=env();
+  const e=add(0,JSON.stringify([
+    {alarmName:'First',qrCodeID:'private-code',silenceAlarm:true},
+    {alarmName:'Second',qrEnabled:false,qrCodeID:'private-code',silenceAlarm:true},
+    {alarmName:'Third',qrEnabled:true,qrCodeID:'private-code'},
+  ]));
+  e.calendar.color={hex:'CB3281'};
+  const {window}=await api.eventsFor({day:'2026-12-30'},start);
+  assert.equal(window.list[0].calendarColor,'#CB3281');
+  assert.deepEqual(plain(window.list[0].alarms.map(a=>[a.qr,a.silent])),[[true,false],[false,true],[true,false]]);
+  assert(!JSON.stringify(window).includes('private-code'));
+});
+
+test('wake control rechecks the event before CA Wake Times and reloads its new end afterwards',async()=>{
+  const h=nativeHarness(),e=h.add(0,'');
+  const now=Date.now();
+  Object.assign(e,{title:'Sleep',startDate:new Date(now-3600000),endDate:new Date(now+3600000)});
+  const calls=[];
+  h.api.call=async(...args)=>{calls.push(args);e.endDate=new Date(now+7200000);};
+  const home=await h.step({op:'home'});
+  assert(home.agenda.list[0].wake);
+  const updated=await h.step({op:'wake',id:0,nav:home.nav});
+  assert.deepEqual(calls,[['CA Wake Times']]);
+  assert.equal(updated.agenda.list[0].end,e.endDate.toISOString());
+  e.endDate=new Date(now+5400000);
+  const changed=await h.step({op:'wake',id:0,nav:updated.nav});
+  assert.match(changed.error,/Sleep event changed/);
+  assert.equal(calls.length,1);
+  assert.deepEqual(h.counts(),[0,0,0]);
+});
