@@ -488,8 +488,9 @@ async function alarmEditor(s,index) {
   const e=await target(s),{notes,...fields}=s,alarms=readBlock(notes).alarms;
   if(index===null)index=alarms.length;
   if(!Number.isInteger(index)||index<0||index>alarms.length)throw Error('Choose an alarm again.');
+  const color=/^#?([0-9a-f]{6})$/i.exec(e.calendar.color?.hex||'');
   return {page:'event',index,...await editorChoices(),series:await seriesInfo(s),
-    event:{...fields,alarms,guests:!!e.attendees?.length}};
+    event:{...fields,alarms,guests:!!e.attendees?.length,calendarColor:color?'#'+color[1]:null}};
 }
 
 function tones(){
@@ -579,7 +580,9 @@ label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;mi
 .children .when{font-size:17px;letter-spacing:-.45px}.children strong{font-size:15px}
 .wake{padding-left:17px;border-top:1px solid var(--hair)}
 .section-focus{box-shadow:0 0 0 2px var(--accent)}
-.parent{margin-top:15px}.event-notice{margin:0 13px 12px;color:var(--sub)}
+.event-caption{display:flex;gap:6px;align-items:center;margin:16px 3px 7px;font-size:14px;font-weight:600;color:var(--sub)}
+.event-caption svg{width:17px;height:17px;display:block;color:var(--accent)}
+.event-notice{margin:0 13px 12px;color:var(--sub)}
 @media(max-width:360px){main{padding-left:11px;padding-right:11px}.ring{gap:6px;padding:13px 10px;grid-template-columns:4.8em minmax(0,1fr) 9px}.ring .when{font-size:18px}.children{margin-left:13px}.children .when{font-size:16px}}
 
 #msg:empty{display:none}#msg{position:sticky;top:var(--top);z-index:2;box-shadow:0 2px 15px #0002}
@@ -587,14 +590,18 @@ label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;mi
 .fire-preview{background:var(--pale);padding:15px 17px;border-radius:16px;display:grid;gap:3px;margin:12px 0 18px;color:var(--accent)}
 .fire-preview strong{font-size:30px;letter-spacing:-1px;line-height:1.15;font-variant-numeric:tabular-nums}
 .fire-preview span,.fold summary small{font-size:14px;overflow-wrap:anywhere}
-.fold{background:var(--paper);border-radius:15px;margin:8px 0;overflow:hidden}
-.fold>summary{cursor:pointer;position:relative;display:flex;align-items:center;gap:9px;list-style:none;min-height:56px;padding:12px 36px 12px 15px}
-.fold>summary::-webkit-details-marker{display:none}
-.fold>summary::after{content:"›";color:var(--accent);position:absolute;right:15px;font-size:24px}
-.fold[open]>summary::after{transform:rotate(90deg)}
-.fold>summary b{font-weight:580;flex-shrink:0;max-width:61%}
-.fold>summary small{text-align:right;margin:0 0 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.fold>section{border-top:1px solid var(--hair);border-radius:0;margin:0}
+.fold{position:relative;background:var(--paper);border-radius:15px;margin:8px 0;overflow:hidden}
+.fold>details>summary{cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none;min-height:56px;padding:10px 15px}
+.fold>details>summary::-webkit-details-marker{display:none}
+.fold>details>summary::before{content:"›";color:var(--accent);font-size:24px;line-height:1}
+.fold>details[open]>summary::before{transform:rotate(90deg)}
+.fold>details>summary span{min-width:0}
+.fold>details>summary b{font-weight:580;overflow-wrap:anywhere}
+.fold>details>summary small{margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold>details>section{border-top:1px solid var(--hair);border-radius:0;margin:0}
+.fold>label.row{position:absolute;top:0;right:0;width:80px;min-height:56px;cursor:pointer}
+.fold>label.row span{position:absolute;min-width:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.fold>label+details>summary{margin-right:80px;padding-right:0}
 .fold h3{font-size:14px;color:var(--sub);padding:13px 15px 4px;margin:0}
 .minor{height:44px;min-width:44px;text-align:center;color:var(--accent);font-size:21px}
 .minor:disabled{opacity:.22}
@@ -617,7 +624,7 @@ label.row{gap:6px;justify-content:space-between}label.row span{font-size:16px;mi
 .change>div:last-child span{color:var(--accent);font-weight:560}
 .check-ok,.sync .updated{color:#086c43}
 @media(prefers-color-scheme:dark){.check-ok,.sync .updated{color:#6adfa8}}
-@media(max-width:355px){.fold>summary b{font-size:16px}.row{gap:7px}.fold>summary{padding-left:13px}}
+@media(max-width:355px){.fold>details>summary b{font-size:16px}.row{gap:7px}.fold>details>summary{padding-left:13px}}
 </style></head><body><main><div role="status" id="msg"></div><div id="page"></div></main></body></html>`;
 function draw(data){
   const page=document.getElementById('page'), message=document.getElementById('msg');
@@ -998,6 +1005,7 @@ function draw(data){
     find:'M20.5 20.5 16 16 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0',
     settings:'M10 2h4l.6 2.5 1.8.8 2.2-1.4 2.6 2.8-1.4 2.1.7 1.6L23 11v3l-2.5.6-.8 1.8 1.3 2-2.7 2.5-2.2-1.3-1.6.7L14 23h-4l-.6-2.7-1.7-.7-2.1 1.3L3 18.4l1.3-2-.8-1.8L1 14v-3l2.5-.6.7-1.7L3 6.6l2.6-2.7 2.1 1.4 1.7-.8Z M16 12.5a4 4 0 1 1-8 0 4 4 0 0 1 8 0',
     sync:'M21 4v6h-6M3 20v-6h6M4 9a8.5 8.5 0 0 1 14-3l3 4M3 14l3 4a8.5 8.5 0 0 0 14-3',
+    calendar:'M5 5h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 2v6M17 2v6M3 11h18',
     plus:'M12 5v14M5 12h14'
   };
   function icon(b,key,label){
@@ -1297,15 +1305,6 @@ function draw(data){
   }
   let original;
   const panels=new Set();
-  function panel(key,title,summary){
-    const d=el('details',page,null,'fold');
-    const header=el('summary',d);
-    el('b',header,title);
-    el('small',header,summary);
-    d.open=panels.has(key);
-    d.ontoggle=()=>{if(d.isConnected!==false){if(d.open)panels.add(key);else panels.delete(key);}};
-    return el('section',d);
-  }
   function openAlarm(){
     const e=data.event,i=data.index;
     edit(i,!e||i===e.alarms.length?{alarmName:e?.title||'',status:'ON',reference:'start',offsetMin:0,
@@ -1315,11 +1314,35 @@ function draw(data){
     const e=data.event,existing=e && index<e.alarms.length;
     if(!original)original=JSON.stringify(a);
     const refresh=()=>edit(index,a);
+    function panel(key,title,summary,control){
+      const wrap=el('div',page,null,'fold');
+      // A switch and a native disclosure are separate tap targets.
+      if(control){
+        const x=toggle(wrap,control.label,control.on,v=>{
+          control.set(v);
+          if(v)panels.add(key);else panels.delete(key);
+        },refresh);
+        x.setAttribute('role','switch');
+        x.setAttribute('aria-label',title);
+      }
+      const d=el('details',wrap);
+      const header=el('span',el('summary',d));
+      el('b',header,title);
+      if(summary)el('small',header,summary);
+      d.open=panels.has(key);
+      d.ontoggle=()=>{if(d.isConnected!==false){if(d.open)panels.add(key);else panels.delete(key);}};
+      const body=el('section',d);
+      if(control&&!control.on)el('p',body,control.help,'guidance');
+      return body;
+    }
     head(existing?'Edit Alarm':'Add Alarm','Calendar Alarms',goHome);
     if(data.created)tip('Event saved. You can add an alarm now or leave it in Calendar without one.');
     if(data.duplicate)tip('Editing a new copy. It keeps the same actions and QR code unless you change them.');
+    const caption=el('h2',page,null,'event-caption');
+    icon(el('span',caption),'calendar','').setAttribute('aria-hidden','true');
+    el('span',caption,'Calendar event');
     const parent=section();
-    parent.className='parent';
+    if(e?.calendarColor)parent.style.borderLeft='4px solid '+e.calendarColor;
     if(existing){
       row(parent,e.title,time(e),()=>{
         if(JSON.stringify(a)!==original){
@@ -1332,7 +1355,7 @@ function draw(data){
         data.created=false;Object.assign(data,result);
         edit(result.index,a);
       });
-      row(parent,e?.title||'Choose an event',e?time(e):'Calendar event · Required',choose);
+      row(parent,e?.title||'Choose an event',e?time(e):'Required · Select or create an event',choose);
       if(data.pickFirst){delete data.pickFirst;choose();}
     }
     const basic=section();
@@ -1361,14 +1384,17 @@ function draw(data){
     }
     preview();
     const qrOn=activeQR(a), rulesOn=activeRules(a),tasksOn=activeTasks(a);
-    const qr=panel('qr','QR dismissal',qrOn?a.qrCodeID||'Choose a code':'Off');
-    toggle(qr,'Require a scan',qrOn,v=>{
-      a.qrEnabled=v;
-      if(v && !a.qrCodeID){
-        a.qrCodeID=generateID(a.alarmName||e?.title);
-        a.qrSoundPath ||= 'marimba.mp3';
+    const qr=panel('qr','QR dismissal',qrOn?a.qrCodeID||'Choose a code':'',{
+      label:'Require a scan',on:qrOn,
+      help:'Turn on QR dismissal to require a scan. You can create a new code or use one you already have.',
+      set(v){
+        a.qrEnabled=v;
+        if(v && !a.qrCodeID){
+          a.qrCodeID=generateID(a.alarmName||e?.title);
+          a.qrSoundPath ||= 'marimba.mp3';
+        }
       }
-    },refresh);
+    });
     if(qrOn){
       const id=bind(qr,'QR code ID','qrCodeID');
       id.autocapitalize='none';id.spellcheck=false;
@@ -1386,24 +1412,25 @@ function draw(data){
       el('h3',qr,'After scanning');
       orderedActions(qr,a,'qrShortcutsOnScan','qrShortcutOnScan',refresh);
     }
-    const task=panel('tasks','OpenHabits tasks',tasksOn?(a.taskIDs||[]).map(metricName).join(', ')||'Choose metrics':'Off');
+    const count=actionList(a,'shortcutsOnTrigger','shortcutOnTrigger').length;
+    const act=panel('actions','Actions',(count?count+' action'+(count===1?'':'s'):'None')+(a.silenceAlarm?' · Auto-dismiss':''));
+    flag(act,'Automatically dismiss the Clock alarm','silenceAlarm',false,true);
+    if(a.silenceAlarm)el('p',act,'Clock may ring briefly. Actions still run and QR alarms still require a scan.','guidance');
+    el('h3',act,'When the alarm rings');
+    orderedActions(act,a,'shortcutsOnTrigger','shortcutOnTrigger',refresh);
+    detail(act,'Actions run in the order shown. Use the arrows to change their order. Add actions that need a successful scan in QR dismissal.','When do actions run?');
     const enable=(key,v)=>{
       a[key]=v;
       if(v && !existing && !a.rescheduleMode){
         a.rescheduleMode='smart';a.rescheduleIntervalMinutes=10;a.rescheduleWindowMinutes=120;a.maxReschedules=2;
       }
     };
-    toggle(task,'Repeat until complete',tasksOn,v=>enable('taskLoopEnabled',v),refresh);
-    if(tasksOn){
-      choices(task,a,'taskIDs',true,refresh);
-      num(task,'Check every (min)','taskLoopMin',30);
-      flag(task,'Check at first alarm','checkTasksFirstTime',checkFirst(a));
-      detail(task,'All selected metrics must be complete to stop task checks. The follow-up limit also applies. Sync OpenHabits to refresh metric names.','When do checks stop?');
-    }
     const ruleSummary=[a.silenceIfDriving==='ON'?'Driving':'',...(a.conflictingCalendars||[]),
       ...(a.locationMode&&a.locationMode!=='off'?(a.locations||[]).map(p=>p[3]||'Location'):[])].filter(Boolean);
-    const con=panel('rules','Conditions',rulesOn?ruleSummary.join(', ')||'No rules':'Off');
-    toggle(con,'Check before ringing',rulesOn,v=>enable('contextEnabled',v),refresh);
+    const con=panel('rules','Rescheduling rules',rulesOn?ruleSummary.join(', ')||'No rules':'',{
+      label:'Check before ringing',on:rulesOn,set:v=>enable('contextEnabled',v),
+      help:'Turn on rescheduling to postpone the alarm while driving, during calendar events or based on your location.'
+    });
     if(rulesOn){
       toggle(con,'Skip while driving',a.silenceIfDriving==='ON',v=>a.silenceIfDriving=v?'ON':'OFF',refresh);
       el('h3',con,'Avoid events on these calendars');
@@ -1412,8 +1439,18 @@ function draw(data){
       if(a.locationMode && a.locationMode!=='off')locationRows(con,a,refresh);
       detail(con,'Driving Focus, busy calendars and location rules can postpone this alarm. Only inside accepts any listed place. Outside requires being away from all of them.','How conditions work');
     }
+    const task=panel('tasks','Task looping',tasksOn?(a.taskIDs||[]).map(metricName).join(', ')||'Choose metrics':'',{
+      label:'Repeat until complete',on:tasksOn,set:v=>enable('taskLoopEnabled',v),
+      help:'Turn on task looping to repeat the alarm until you complete the selected OpenHabits metrics or reach the follow-up limit.'
+    });
+    if(tasksOn){
+      choices(task,a,'taskIDs',true,refresh);
+      num(task,'Check every (min)','taskLoopMin',30);
+      flag(task,'Check at first alarm','checkTasksFirstTime',checkFirst(a));
+      detail(task,'All selected metrics must be complete to stop task checks. The follow-up limit also applies. Sync OpenHabits to refresh metric names.','When do checks stop?');
+    }
     if(rulesOn||tasksOn){
-      const r=panel('retry','Follow-ups','Up to '+(a.maxReschedules??1)+(a.rescheduleMode?' · '+(a.rescheduleWindowMinutes??120)+' min':''));
+      const r=panel('retry','Follow-up limits','Up to '+(a.maxReschedules??1)+(a.rescheduleMode?' · '+(a.rescheduleWindowMinutes??120)+' min':''));
       const update=()=>{explainer.textContent=followExplanation(a);};
       const limit=num(r,'Maximum follow-ups','maxReschedules',1);
       limit.onchange=keepPosition(refresh);
@@ -1430,13 +1467,6 @@ function draw(data){
       const explainer=el('p',r,followExplanation(a),'guidance');
       detail(r,'Tasks and conditions share the limit. The original alarm and QR retries do not count. Smart uses estimates such as the end of a meeting. Fixed retries at the selected interval.','Smart or fixed timing?');
     }
-    const count=actionList(a,'shortcutsOnTrigger','shortcutOnTrigger').length;
-    const act=panel('actions','Actions',(count?count+' action'+(count===1?'':'s'):'None')+(a.silenceAlarm?' · Auto-dismiss':''));
-    flag(act,'Automatically dismiss the Clock alarm','silenceAlarm',false,true);
-    if(a.silenceAlarm)el('p',act,'Clock may ring briefly. Actions still run and QR alarms still require a scan.','guidance');
-    el('h3',act,'When the alarm rings');
-    orderedActions(act,a,'shortcutsOnTrigger','shortcutOnTrigger',refresh);
-    detail(act,'Actions run in the order shown. Use the arrows to change their order. Add actions that need a successful scan in QR dismissal.','When do actions run?');
     button(page,'Review Changes',()=>{
       if(!e)throw Error('Choose a calendar event first.');
       if(!a.alarmName.trim()&&!existing)a.alarmName=e.title;
@@ -1476,12 +1506,13 @@ function draw(data){
   function actionLabel(item){
     const p=payload(item);
     if(!p)return item.name||'Shortcut';
+    const percent=Number.isFinite(p.percent)&&p.percent>=0&&p.percent<=100?p.percent+'%':'Check percentage';
     switch(p.action){
       case 'timer':return p.operation==='cancel'?'Cancel timer':'Start timer · '+p.minutes+' min';
-      case 'audio':return p.operation==='volume'?'Set volume · '+p.volume+'%':'Silent mode · '+p.state;
+      case 'audio':return p.operation==='volume'?'Set volume · '+percent:'Silent mode · '+p.state;
       case 'cue':return p.operation==='haptic'?'Vibrate':'Play '+p.file;
       case 'focus':return p.name+' · '+p.state;
-      case 'display':return p.operation==='brightness'?'Brightness · '+p.brightness+'%':p.operation==='appearance'?'Appearance · '+p.mode:'Color filters · '+p.state;
+      case 'display':return p.operation==='brightness'?'Brightness · '+percent:p.operation==='appearance'?'Appearance · '+p.mode:'Color filters · '+p.state;
       case 'open':return 'Open · '+(p.appName||p.url||p.operation.replace(/_/g,' '));
       case 'notification':return [p.mode==='speak'?'Speak':'Notify',p.title,p.message].filter(Boolean).join(' · ');
       case 'openhabits_reminder':return 'Remind · '+(p.metricIDs||[]).map(metricName).join(', ');
@@ -1498,10 +1529,10 @@ function draw(data){
       'Status':String(a.status||'ON').toUpperCase()==='OFF'?'Off':'On',
       'Alarm time':date(fire)+' · '+clock(fire)+' · '+when(a),
       'QR dismissal':qr?a.qrCodeID:'Off',
-      'OpenHabits tasks':tasks?(a.taskIDs||[]).map(metricName).join(', '):'Off',
-      'Conditions':rules?'On':'Off',
       'Auto-dismiss':a.silenceAlarm?'On':'Off',
-      'Actions':describe(actionList(a,'shortcutsOnTrigger','shortcutOnTrigger'))
+      'Actions':describe(actionList(a,'shortcutsOnTrigger','shortcutOnTrigger')),
+      'Rescheduling rules':rules?'On':'Off',
+      'Task looping':tasks?(a.taskIDs||[]).map(metricName).join(', ')||'Choose metrics':'Off'
     };
     if(qr){
       outcome['QR tone']=(a.qrSoundPath||'ringtone.mp3')+' · '+(a.qrVol??40)+'%';
@@ -1515,7 +1546,7 @@ function draw(data){
       if(a.locationMode && a.locationMode!=='off')outcome['Locations']=(a.locations||[]).map(p=>
         [p[3],p[0]+', '+p[1],(p[2]??a.radiusMeters??50)+' m'].filter(Boolean).join(' · ')).join('\n');
     }
-    if(tasks||rules)outcome['Follow-ups']=followExplanation(a);
+    if(tasks||rules)outcome['Follow-up limits']=followExplanation(a);
     return outcome;
   }
   function changes(card,before,after){

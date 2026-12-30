@@ -24,6 +24,16 @@ function env(){
   return {api,files,events,add};
 }
 const plain=x=>JSON.parse(JSON.stringify(x));
+test('the editor uses the calendar color for display only and tolerates missing colors',async()=>{
+  const {api,add}=env(),e=add(),stamp=api.stamp(e);
+  for(const [hex,expected] of [[undefined,null],['F5ab12','#F5ab12'],['#0050CC','#0050CC'],['invalid',null]]){
+    e.calendar.color=hex?{hex}:undefined;
+    const {event}=await api.alarmEditor(stamp,0);
+    assert.equal(event.calendarColor,expected);
+    assert.deepEqual(api.stamp(e),stamp);
+    assert.deepEqual(plain(event.alarms),[entry]);
+  }
+});
 test('change a selected alarm without altering an adjacent alarm or unrelated notes',()=>{
   const {api}=env();
   const untouched='{ "alarmName":"Second", "opaque": [3,4] }';

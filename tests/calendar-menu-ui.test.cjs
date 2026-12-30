@@ -179,6 +179,76 @@ test('automatically fills one QR ID, keeps it on re-enable and only imports when
   ui.tap('Scan Existing Code');ui.env.window.caResume({id:'gate'});
   ui.tap('Review Changes');ui.tap('This Event Only');assert.equal(ui.env.result.alarm.qrCodeID,'gate');
 });
+test('the event card identifies the calendar, and only a real edit prompts before leaving',()=>{
+  const ui=alarm({}, {event:{...event,calendarColor:'#457DBC'}});
+  const caption=ui.dom.page.querySelector('h2');
+  assert(caption.all().some(x=>x.textContent==='Calendar event'));
+  assert.equal(ui.dom.page.querySelector('section').style.borderLeft,'4px solid #457DBC');
+  const disclosure=ui.dom.page.querySelector('details');
+  disclosure.open=true;disclosure.ontoggle();
+  ui.tap(event.title);assert.equal(ui.env.result.op,'parent');
+  const edited=alarm();
+  edited.set('Alarm name','Updated');edited.tap(event.title);
+  assert(!edited.env.result);edited.tap('Discard changes and show event');
+  assert.equal(edited.env.result.op,'parent');
+});
+test('optional sections follow the web editor, with independent switches and disclosures',()=>{
+  const ui=alarm(), w=ui.env.window;
+  w.scrollY=386;w.scrollTo=(_,y)=>{w.scrollY=y;};
+  const sections=()=>ui.dom.page.children.filter(e=>e.className==='fold');
+  const titles=()=>sections().map(e=>e.querySelector('b').textContent);
+  const titleList=['QR dismissal','Actions','Rescheduling rules','Task looping'];
+  assert.deepEqual(titles(),titleList);
+  for(const [i,label] of [[0,'Require a scan'],[2,'Check before ringing'],[3,'Repeat until complete']]){
+    const group=()=>sections()[i],body=()=>group().querySelector('details');
+    const control=group().children.find(e=>e.tag==='label').querySelector('input');
+    assert.equal(control.role,'switch');
+    assert.equal(control['aria-label'],titleList[i]);
+    assert.equal(body().open,false);
+    body().open=true;body().ontoggle();
+    assert.equal(control.checked,false);
+    body().open=false;body().ontoggle();
+    ui.set(label,true);
+    assert.equal(body().open,true);
+    assert.equal(w.scrollY,386);
+    assert.deepEqual(titles(),i===0?titleList:[...titleList,'Follow-up limits']);
+    body().open=false;body().ontoggle();
+    assert.equal(group().querySelector('input').checked,true);
+    ui.set(label,false);
+    assert.equal(body().open,false);
+    assert.deepEqual(titles(),titleList);
+  }
+});
+test('disabling and restoring rules and task looping retains user choices and limits',()=>{
+  const row={...entry,contextEnabled:true,taskLoopEnabled:true,taskIDs:['floss'],taskLoopMin:15,
+    conflictingCalendars:['Work'],maxReschedules:4,rescheduleMode:'fixed',rescheduleIntervalMinutes:20};
+  const ui=alarm({}, {event:{...event,alarms:[row]}});
+  ui.set('Repeat until complete',false);assert(text(ui).includes('Follow-up limits'));
+  ui.set('Check before ringing',false);assert(!text(ui).includes('Follow-up limits'));
+  ui.set('Repeat until complete',true);ui.set('Check before ringing',true);
+  ui.tap('Review Changes');assert(text(ui).includes('No changes to save.'));
+  assert(!ui.env.result);
+});
+test('volume and brightness use percent on action rows and in review, including zero',()=>{
+  const ui=alarm();
+  ui.tap('Add an action');ui.set('Action','audio');ui.set('Volume (%)',85);ui.tap('Done');
+  ui.tap('Add an action');ui.set('Action','display');ui.set('Operation','brightness');
+  ui.set('Brightness (%)',0);ui.tap('Done');
+  assert(text(ui).includes('Set volume · 85%'));assert(text(ui).includes('Brightness · 0%'));
+  ui.tap('Review Changes');
+  assert(text(ui).includes('1. Set volume · 85%\n2. Brightness · 0%'));
+  ui.tap('This Event Only');
+  assert.deepEqual(ui.env.result.alarm.shortcutsOnTrigger.map(a=>JSON.parse(a.input[0]).percent),[85,0]);
+});
+test('imported QR actions show actual percentages and flag missing values',()=>{
+  const action=p=>({name:'Calendar Alarms',input:[JSON.stringify(p)]});
+  const qrShortcutsOnScan=[action({action:'audio',operation:'volume',percent:0}),
+    action({action:'display',operation:'brightness',percent:72.5}),action({action:'audio',operation:'volume'})];
+  const ui=alarm({}, {event:{...event,alarms:[{...entry,qrCodeID:'door',qrShortcutsOnScan}]}});
+  assert(text(ui).includes('Set volume · 0%'));assert(text(ui).includes('Brightness · 72.5%'));
+  assert(text(ui).includes('Set volume · Check percentage'));
+  assert(!text(ui).some(t=>t.includes('undefined%')));
+});
 test('reordering preserves scroll, special settings and the engine default tone, review compares action order',()=>{
   const data={...entry,qrCodeID:'existing',qrEnabled:true,shortcutsOnTrigger:[{name:'A',input:[9]},{name:'B',input:[]}]};
   const ui=alarm({}, {event:{...event,alarms:[data]}});
@@ -201,7 +271,7 @@ test('stored metric IDs and calendar names are individual values even with punct
   ui.tap('Add Calendar');ui.tap('Family, friends');
   ui.set('Automatically dismiss the Clock alarm',true);
   ui.tap('Review Changes');
-  assert(text(ui).includes('Auto-dismiss'));assert(text(ui).includes('Conditions'));
+  assert(text(ui).includes('Auto-dismiss'));assert(text(ui).includes('Rescheduling rules'));
   ui.tap('This Event Only');
   const a=ui.env.result.alarm;
   assert.deepEqual(a.taskIDs,['brush']);assert.deepEqual(a.conflictingCalendars,['Family, friends']);
